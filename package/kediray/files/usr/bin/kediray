@@ -449,6 +449,8 @@ devip_watch() { # dakikada bir: Direkt/engelli cihazın DHCP IP'si ya da modu de
 	done
 	sig="$sig dead=$(direct_state)"
 	[ "$sig" = "$(cat "$RUN/devip.sig" 2>/dev/null)" ] && return 0
+	# İlk çalışma (modem açılışı, $RUN boş): başlatma zaten bu duruma göre kuruldu, çekirdeği yeniden başlatma; yalnız kuralları kur
+	if [ ! -s "$RUN/devip.sig" ]; then echo "$sig" > "$RUN/devip.sig"; dev_route_sync; return 0; fi
 	echo "$sig" > "$RUN/devip.sig"
 	log "cihaz yönlendirme kuralları yenileniyor"
 	dev_route_sync
