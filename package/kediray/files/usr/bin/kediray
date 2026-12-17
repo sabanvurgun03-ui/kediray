@@ -400,6 +400,11 @@ direct_state() { # ok|dead  (önbellek; yoksa bir kez yoklar)
 	[ -s "$RUN/direct" ] || { mkdir -p "$RUN"; echo dead > "$RUN/direct"; }
 	cat "$RUN/direct"
 }
+direct_init() { # açılışta WAN hazır olunca bir kez ölç: yanlış 'dead' varsayımı 2-3 dk sonra yeniden başlatma (kesinti) yaptırıyordu
+	mkdir -p "$RUN"
+	[ -s "$RUN/direct" ] && return 0
+	if direct_probe; then echo ok > "$RUN/direct"; else echo dead > "$RUN/direct"; fi
+}
 direct_watch() { # dakikada bir: iki ardışık aynı sonuç gelirse durumu değiştir ve uygula (titremeyi önler)
 	local new cur
 	# Ölçüm otomatik VPN'e çevirme kapalıyken de sürer: bildirim düzeltmesi (FCM direkt) hat gerçekten direkt çıkabiliyorsa açılır
@@ -4458,6 +4463,7 @@ case "$cmd" in
 	pin) mkdir -p "$RUN"; ucode "$SHARE/gen.uc" nodes > "$RUN/nodes.tsv" 2>/dev/null; cmd_pin "${1:-force}" ;;
 	cert) cmd_cert "$@" ;;
 	watchdog) cmd_watchdog ;;
+	direct-init) direct_init ;;
 	dns-guard) dns_guard ;;
 	update-core) cmd_update_core "$@" ;;
 	update-geo) cmd_update_geo ;;
