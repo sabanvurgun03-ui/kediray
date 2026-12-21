@@ -800,7 +800,9 @@ function nft() {
 
 	// QUIC (UDP 443): tünelde (UDP-over-TCP) tarayıcıyı takılı bırakabiliyor — ör. Google giriş sayfası dönüp duruyor.
 	// v2rayNG ve Xray'in kendi varsayılanı gibi reddedilir; ICMP yanıtı anında gider, tarayıcı beklemeden TCP'ye (tünele) geçer.
-	if (on(opt('block_quic'), true) && CAPTURE != 'native' && CAPTURE != 'own') {
+	// Tüm modlarda (yerel ve kendi yapılandırma dahil): mihomo'nun REJECT'i UDP'yi ICMP'siz sessizce düşürür, uygulama TCP'ye geçmez
+	// (YouTube bildirim resimleri ytimg.com/ggpht.com QUIC'te takılıyordu; modemde ICMP reddiyle düzeldi).
+	if (on(opt('block_quic'), true)) {
 		push(o, '\tchain quic_fwd {');
 		push(o, '\t\ttype filter hook forward priority filter - 5; policy accept;');
 		guards('quic_act', 'udp');
@@ -1500,9 +1502,7 @@ function mihomo() {
 
 	let R = [];
 	if (DNS_MODE != 'off') push(R, 'DST-PORT,53,dns-out');
-	// Yerel modda nftables QUIC reddi (quic_fwd) kurulmuyor: aynı iş mihomo kuralıyla yapılır (mihomo wiki'sinin önerdiği kural).
-	// Şablona (MH_YAML) yazılmaz; kendi yapılandırma modunda kediray betiği çalıştırılan kopyaya ekler, ayar kapatılabilsin.
-	if (NATIVE && !MH_YAML && on(opt('block_quic'), true)) push(R, 'AND,((NETWORK,UDP),(DST-PORT,443)),REJECT');
+	// QUIC reddi mihomo kuralıyla değil nftables'ta (quic_fwd, ICMP port-unreachable) yapılır: mihomo REJECT'i UDP'de sessiz düşürür.
 	if (on(opt('block_doh'), false))
 		for (let r in mh_match({ domain: DOH_DOMAINS }, 'block')) push(R, r);
 	for (let a in APPS)
