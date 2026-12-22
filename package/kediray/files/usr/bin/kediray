@@ -555,7 +555,7 @@ cmd_count() { # status|on|off|show|ping
 			# VPN çalışıyorsa önce tünelden dene (bazı hatlarda workers.dev doğrudan sıfırlanıyor: "Connection reset"), olmazsa doğrudan
 			err=""; rc=1
 			if running; then
-				err=$(curl -fsS --noproxy '' -m 8 -x "socks5h://127.0.0.1:$(uget main.socks_port || echo 1080)" -X POST -H 'Content-Type: application/json' -d "$(stats_payload)" "${url%/}/ping" 2>&1 >/dev/null); rc=$?
+				err=$(curl -fsS --noproxy '' -m 8 -x "socks5h://127.0.0.1:$(uget main.socks_port || echo 10808)" -X POST -H 'Content-Type: application/json' -d "$(stats_payload)" "${url%/}/ping" 2>&1 >/dev/null); rc=$?
 			fi
 			[ $rc = 0 ] || { err=$(curl -fsS --noproxy '' -m 8 -X POST -H 'Content-Type: application/json' -d "$(stats_payload)" "${url%/}/ping" 2>&1 >/dev/null); rc=$?; }
 			if [ "$v" = -v ]; then [ $rc = 0 ] && echo "Gönderildi." || echo "Gönderilemedi (curl $rc): $err"; fi
@@ -606,12 +606,12 @@ upd_sha() { # <dal ya da etiket> -> 40 haneli commit kimliği (GitHub API; anaht
 	local r out url hdr='Accept: application/vnd.github.sha'
 	r=$(uget main.update_repo); r=${r:-$UPD_REPO_DEF}
 	url="https://api.github.com/repos/$r/commits/$1"
-	out=$(running && curl -fsSL --noproxy '' -m 8 -A "v2rayNG/1.10" -H "$hdr" -x "socks5h://127.0.0.1:$(uget main.socks_port || echo 1080)" "$url" 2>/dev/null \
+	out=$(running && curl -fsSL --noproxy '' -m 8 -A "v2rayNG/1.10" -H "$hdr" -x "socks5h://127.0.0.1:$(uget main.socks_port || echo 10808)" "$url" 2>/dev/null \
 		|| curl -fsSL --noproxy '' -m 8 -A "v2rayNG/1.10" -H "$hdr" "$url" 2>/dev/null)
 	if ! echo "$out" | grep -Eq '^[0-9a-f]{40}$'; then
 		# API sınırına takıldıysa (VPN çıkış adresi başkalarıyla ortak olabilir) sınırsız web akışından en son commit'i al
 		local atom="https://github.com/$r/commits/$1.atom"
-		out=$(running && curl -fsSL --noproxy '' -m 8 -A "v2rayNG/1.10" -x "socks5h://127.0.0.1:$(uget main.socks_port || echo 1080)" "$atom" 2>/dev/null \
+		out=$(running && curl -fsSL --noproxy '' -m 8 -A "v2rayNG/1.10" -x "socks5h://127.0.0.1:$(uget main.socks_port || echo 10808)" "$atom" 2>/dev/null \
 			|| curl -fsSL --noproxy '' -m 8 -A "v2rayNG/1.10" "$atom" 2>/dev/null)
 		out=$(echo "$out" | sed -n 's#.*Grit::Commit/\([0-9a-f]\{40\}\).*#\1#p' | head -1)
 	fi
@@ -793,7 +793,7 @@ GHS_CACHE=/tmp/kediray.ghstats    # "epoch|yıldız|indirme|release sayısı|dep
 GHS_TTL=3600
 GHS_ASSET="kediray-install.sh"
 ghget() { # <url> -> gövdeyi yazar (VPN çalışıyorsa önce tünelden)
-	running && curl -fsSL --noproxy '' -m 6 -A "v2rayNG/1.10" -x "socks5h://127.0.0.1:$(uget main.socks_port || echo 1080)" "$1" 2>/dev/null && return 0
+	running && curl -fsSL --noproxy '' -m 6 -A "v2rayNG/1.10" -x "socks5h://127.0.0.1:$(uget main.socks_port || echo 10808)" "$1" 2>/dev/null && return 0
 	curl -fsSL --noproxy '' -m 6 -A "v2rayNG/1.10" "$1" 2>/dev/null
 }
 ghs_out() { # epoch yıldız indirme release depo stale(true|false) json(0|1)
@@ -1204,6 +1204,30 @@ own_probe() { # <çekirdek> <dosya>
 	return 0
 }
 
+# Dosyadaki sunucu adresleri (alan adı ya da IP): trafik sayacı VPN baytlarını sunucu IP'sine göre sayar.
+own_servers() { # <çekirdek> <dosya>
+	if [ "$1" = mihomo ]; then
+		awk '/^proxies:/ { p = 1; next } p && /^[^ \t#\r-]/ { p = 0 }
+			p && match($0, /(^|[ \t{,])server:[ \t]*["\x27]?[A-Za-z0-9._-]+/) { v = substr($0, RSTART, RLENGTH); sub(/.*server:[ \t]*["\x27]?/, "", v); if (!s[v]++) print v }' "$2" 2>/dev/null
+	else
+		jsonfilter -i "$2" -e '@.outbounds[*].server' 2>/dev/null | sort -u
+	fi
+}
+own_ips() { grep -E '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' | sort -u; }
+own_srv_sync() { # alan adlı sunucular arka planda çözülüp sayaca eklenir (başlatmayı bekletmez)
+	local core
+	core=$(engine)
+	(
+		for h in $(own_servers "$core" "$RUN/config.json" | grep '[A-Za-z]'); do
+			# 198.18-19.x: çekirdeğin sahte (fake-ip) yanıtı, gerçek sunucu adresi değil
+			for ip in $(run_to 6 nslookup "$h" "$(uget main.dns_bootstrap || echo 1.1.1.1)" 2>/dev/null | awk '/^Name:/ { f = 1 } f && /^Address/ { print $NF }' | own_ips | grep -vE '^198\.1[89]\.'); do
+				nft add element inet kediray srv4 "{ $ip }" 2>/dev/null
+				grep -qw "$ip" "$RUN/server_ips" 2>/dev/null || echo "$ip" >> "$RUN/server_ips"
+			done
+		done
+	) >/dev/null 2>&1 </dev/null &
+}
+
 # Kendi yapılandırmadan çalıştırma hazırlığı (cmd_gen yerine)
 own_gen() {
 	local core f sp
@@ -1240,7 +1264,8 @@ own_gen() {
 	echo "$OWN_TYPE:$OWN_VAL" > "$RUN/own.type"
 	[ "$OWN_TYPE" = none ] && say "uyarı: yapılandırmada TUN ya da redirect girişi yok; trafik yakalanmaz (yalnızca yerel portlar çalışır)"
 	export KR_CAPTURE=own KR_OWN_REDIR="$([ "$OWN_TYPE" = redir ] && echo "$OWN_VAL")" KR_LAN_IFS="$(lan_ifs)" KR_MARK_CORE="$MARK_CORE"
-	ucode "$SHARE/gen.uc" nft > "$RUN/rules.nft" || return 1
+	own_servers "$core" "$RUN/config.json" | own_ips > "$RUN/server_ips"
+	KR_SERVER_IPS="$(cat "$RUN/server_ips")" ucode "$SHARE/gen.uc" nft > "$RUN/rules.nft" || return 1
 	: > "$RUN/dnsmasq.conf"; : > "$RUN/hev.yaml"
 	rm -f "$RUN/last_error"
 	return 0
@@ -1974,6 +1999,10 @@ fw_up_real() {
 			ip -4 route replace default dev "$TUN_DEV" table $TABLE_TUN
 			ip -4 rule add fwmark $MARK_TUN lookup $TABLE_TUN pref $PREF_TUN ;;
 	esac
+	# Durdurma (fw_down_real) cihaz kurallarını (pref 8990) siler; devip_watch imza değişmediği için geri koymuyordu:
+	# yerel modda her yeniden başlatmadan sonra Direkt cihaz VPN'e düşüyordu. Kurallar her uygulamada burada kurulur.
+	dev_route_sync
+	[ "$cap" = own ] && own_srv_sync
 	net_tune
 	dns_up
 	apply_node
@@ -2005,8 +2034,12 @@ fw_down_real() {
 # düşürür; bölge yoksa bir kez oluşturulur ve çekirdekte gerçekten yüklendiği kontrol edilir.
 fw_zone() {
 	local lan_zone i name
-	nft list ruleset 2>/dev/null | grep -q "\"$TUN_DEV\"" && return 0
-	if ! uci -q get firewall.kediray >/dev/null; then
+	# Yalnız fw4 tablosuna bakılır: çekirdeğin (mihomo) kendi tablosunda da aygıt adı geçer, bölge var sanılırdı
+	nft list table inet fw4 2>/dev/null | grep -q "\"$TUN_DEV\"" && return 0
+	if uci -q get firewall.kediray >/dev/null; then
+		# Bölge var ama bu aygıt yok (kendi yapılandırmada "device:" farklıysa): eklenmezse fw4 UDP'yi düşürür
+		case " $(uci -q get firewall.kediray.device) " in *" $TUN_DEV "*) ;; *) uci -q add_list "firewall.kediray.device=$TUN_DEV" ;; esac
+	else
 		uci -q batch <<-EOF
 			set firewall.kediray=zone
 			set firewall.kediray.name='kediray'
@@ -2347,7 +2380,7 @@ cmd_dnstest() { # [--bg|--read] [alan adı...]  Metin2 için hangi DNS yolu çal
 	doms="$*"
 	[ -n "$doms" ] || doms=$(uci -q get "$CONF.metin2.domain" 2>/dev/null | tr ' ' '\n' | sed -n 's/^domain://p' | head -n 3)
 	[ -n "$doms" ] || doms="metin2.gameforge.com gameforge.com"
-	sp=$(uget main.socks_port); sp=${sp:-1080}
+	sp=$(uget main.socks_port); sp=${sp:-10808}
 	running && up=1
 	echo "Metin2 DNS testi (tünel: $([ $up = 1 ] && echo AÇIK || echo KAPALI))"
 	printf '%-40s %-24s %s\n' "YOL" "ALAN ADI" "SONUÇ"
@@ -2445,16 +2478,27 @@ cmd_auto() { # on|off  otomatik geçiş
 	esac
 }
 
+st_down() { # [socks adresi] -> bayt/sn. Cloudflare 10 MB ve üstü isteğe 429 veriyor (modemde ölçüldü): 5 MB'lık istekler art arda, en çok ~10 sn
+	local px="$1" i=0 t0 o all=""
+	t0=$(date +%s)
+	while [ $i -lt 8 ] && [ $(( $(date +%s) - t0 )) -lt 10 ]; do
+		o=$(curl -s -o /dev/null --noproxy '' -m 12 ${px:+-x "$px"} -w '%{http_code} %{size_download} %{time_total}' "https://speed.cloudflare.com/__down?bytes=5000000" 2>/dev/null)
+		case "$o" in 200*) all="$all$o
+" ;; *) break ;; esac
+		i=$((i + 1))
+	done
+	printf '%s' "$all" | awk '{ b += $2; t += $3 } END { printf "%d", (t > 0 ? b / t : 0) }'
+}
 cmd_speedtest() { # [--json]  hız ve gecikme ölçümü: direkt vs VPN
-	local url="https://speed.cloudflare.com/__down?bytes=20000000" small="http://www.gstatic.com/generate_204"
+	local small="http://www.gstatic.com/generate_204"
 	local sp d v dl vl dns r=0
-	sp="socks5h://127.0.0.1:$(uget main.socks_port || echo 1080)"
+	sp="socks5h://127.0.0.1:$(uget main.socks_port || echo 10808)"
 	running && r=1
-	d=$(curl -s -o /dev/null --noproxy '' -m 15 -w '%{speed_download}' "$url" 2>/dev/null)
+	d=$(st_down)
 	dl=$(curl -s -o /dev/null --noproxy '' -m 8 -w '%{time_starttransfer}' "$small" 2>/dev/null)
 	dns=$(curl -s -o /dev/null --noproxy '' -m 8 -w '%{time_namelookup}' "https://www.wikipedia.org/" 2>/dev/null)
 	if [ $r = 1 ]; then
-		v=$(curl -s -o /dev/null --noproxy '' -m 15 -x "$sp" -w '%{speed_download}' "$url" 2>/dev/null)
+		v=$(st_down "$sp")
 		vl=$(curl -s -o /dev/null --noproxy '' -m 8 -x "$sp" -w '%{time_starttransfer}' "$small" 2>/dev/null)
 	fi
 	awk -v d="${d:-0}" -v v="${v:-0}" -v dl="${dl:-0}" -v vl="${vl:-0}" -v dns="${dns:-0}" -v r=$r -v j="$1" 'BEGIN {
@@ -2868,7 +2912,7 @@ cmd_add() { # link/JSON ekle (argüman, dosya veya stdin)
 
 fetch() { # url dosya
 	# VPN açıkken önce tünelden dene: hatta direkt internet yoksa direkt deneme 30 sn boşuna beklerdi; olmazsa direkt denenir
-	running && curl -fsSL --noproxy '' -m 20 -A "v2rayNG/1.10" -x "socks5h://127.0.0.1:$(uget main.socks_port || echo 1080)" -o "$2" "$1" 2>/dev/null && return 0
+	running && curl -fsSL --noproxy '' -m 20 -A "v2rayNG/1.10" -x "socks5h://127.0.0.1:$(uget main.socks_port || echo 10808)" -o "$2" "$1" 2>/dev/null && return 0
 	curl -fsSL --noproxy '' -m 20 -A "v2rayNG/1.10" -o "$2" "$1" 2>/dev/null
 }
 
@@ -2876,7 +2920,7 @@ fetch() { # url dosya
 ufetch() { # url dosya [saniye]
 	local t="${3:-7}"
 	# VPN çalışıyorsa önce tünelden dene: modemin doğrudan GitHub çıkışı bazı hatlarda 30 sn askıda kalıp zaman aşımına uğruyor
-	running && curl -fsSL --noproxy '' -m "$t" -A "v2rayNG/1.10" -x "socks5h://127.0.0.1:$(uget main.socks_port || echo 1080)" -o "$2" "$1" 2>/dev/null && return 0
+	running && curl -fsSL --noproxy '' -m "$t" -A "v2rayNG/1.10" -x "socks5h://127.0.0.1:$(uget main.socks_port || echo 10808)" -o "$2" "$1" 2>/dev/null && return 0
 	curl -fsSL --noproxy '' -m "$t" -A "v2rayNG/1.10" -o "$2" "$1" 2>/dev/null
 }
 
@@ -3961,9 +4005,9 @@ cmd_check() { # bağlantı teşhisi
 	local ok_dns=0 ok_vpn=0 ok_direct=0 ip
 	running || { echo '{"running":false}'; return 0; }
 	nslookup www.google.com 127.0.0.1 >/dev/null 2>&1 && ok_dns=1
-	curl -s -o /dev/null --noproxy '' -m 8 -x "socks5h://127.0.0.1:$(uget main.socks_port || echo 1080)" http://www.gstatic.com/generate_204 && ok_vpn=1
+	curl -s -o /dev/null --noproxy '' -m 8 -x "socks5h://127.0.0.1:$(uget main.socks_port || echo 10808)" http://www.gstatic.com/generate_204 && ok_vpn=1
 	curl -s -o /dev/null --noproxy '' -m 8 http://www.gstatic.com/generate_204 && ok_direct=1
-	ip=$(curl -s --noproxy '' -m 8 -x "socks5h://127.0.0.1:$(uget main.socks_port || echo 1080)" https://api.ipify.org 2>/dev/null)
+	ip=$(curl -s --noproxy '' -m 8 -x "socks5h://127.0.0.1:$(uget main.socks_port || echo 10808)" https://api.ipify.org 2>/dev/null)
 	printf '{"running":true,"dns":%s,"vpn":%s,"direct":%s,"vpn_ip":"%s"}\n' \
 		"$([ $ok_dns = 1 ] && echo true || echo false)" "$([ $ok_vpn = 1 ] && echo true || echo false)" \
 		"$([ $ok_direct = 1 ] && echo true || echo false)" "$(echo "$ip" | tr -cd '0-9a-fA-F.:')"
@@ -4014,7 +4058,10 @@ cmd_watchdog() {
 		else
 			: > "$RUN/nofw"
 		fi
-	elif case "$(cat "$RUN/capture" 2>/dev/null)" in mixed|tun|native) ! ip link show "$TUN_DEV" >/dev/null 2>&1 ;; *) false ;; esac; then
+	elif case "$(cat "$RUN/capture" 2>/dev/null)" in
+		mixed|tun|native) ! ip link show "$TUN_DEV" >/dev/null 2>&1 ;;
+		own) case "$(cat "$RUN/own.type" 2>/dev/null)" in tun:*) TUN_DEV=$(sed -n 's/^tun://p' "$RUN/own.type"); TUN_DEV=${TUN_DEV:-Meta}; ! ip link show "$TUN_DEV" >/dev/null 2>&1 ;; *) false ;; esac ;;
+		*) false ;; esac; then
 		# Kurallar var ama UDP tüneli (hev) düşmüş: TUN aygıtı kayboldu
 		log "watchdog: TUN aygıtı ($TUN_DEV) yok, UDP tüneli yeniden başlatılıyor"
 		/etc/init.d/kediray restart >/dev/null 2>&1
@@ -4167,6 +4214,7 @@ cmd_import_xwrt() { # xDivine-Ray (xwrt) sunucularını/aboneliklerini aktar
 }
 
 cmd_uninstall() {
+	own_ra_dns off   # kendi modda kapatılan IPv6 DNS duyurusunu eski haline getir (yoksa kaldırdıktan sonra da kapalı kalıyordu)
 	nft delete table inet kediray_acct 2>/dev/null
 	/etc/init.d/kediray stop >/dev/null 2>&1
 	/etc/init.d/kediray disable >/dev/null 2>&1
@@ -4176,7 +4224,7 @@ cmd_uninstall() {
 		uci -q delete firewall.kediray; uci -q delete firewall.kediray_fwd; uci -q commit firewall
 		/etc/init.d/firewall reload >/dev/null 2>&1
 	fi
-	rm -f /etc/hotplug.d/firewall/99-kediray
+	rm -f /etc/hotplug.d/firewall/99-kediray /etc/sysctl.d/99-kediray.conf /etc/sysctl.d/99-kediray-speed.conf
 	sed -i '/kediray watchdog/d;/kediray update auto/d' /etc/crontabs/root 2>/dev/null
 	rm -f /tmp/kediray-upd.json /etc/kediray.upd.json
 	/etc/init.d/cron restart >/dev/null 2>&1
@@ -4449,7 +4497,8 @@ case "$cmd" in
 	hevbin) hevbin ;;
 	capture) capture_eff ;;
 	assetdir) assetdir ;;
-	log) logread -e kediray 2>/dev/null | tail -n "${1:-80}"; logread -e xray 2>/dev/null | tail -n 20 ;;
+	# cron'un dakikalık "watchdog" satırları elenir (40 satırın hepsini dolduruyordu); mihomo/sing-box satırları da gösterilir
+	log) logread 2>/dev/null | grep -E 'kediray|xray|mihomo|sing-box' | grep -v ' crond\[' | tail -n "${1:-80}" ;;
 	uninstall) cmd_uninstall "$@" ;;
 	reinstall) cmd_reinstall "$@" ;;
 	""|help|-h|--help) usage ;;

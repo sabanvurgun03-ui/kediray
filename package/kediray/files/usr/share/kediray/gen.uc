@@ -805,7 +805,19 @@ function nft() {
 	if (on(opt('block_quic'), true)) {
 		push(o, '\tchain quic_fwd {');
 		push(o, '\t\ttype filter hook forward priority filter - 5; policy accept;');
-		guards('quic_act', 'udp');
+		if (CAPTURE == 'own' || CAPTURE == 'native') {
+			// Çekirdeğin TUN'u IPv6'yı da taşıyabilir: orada da ICMP ile reddedilir (IPv6 kapalıysa forward6 zaten keser)
+			push(o, '\t\tmeta nfproto ipv6 iifname ' + lanset + ' ip6 daddr != { fc00::/7, fe80::/10, ff00::/8 } udp dport 443 jump quic_act');
+		}
+		if (CAPTURE == 'own') {
+			// Kendi yapılandırmada KediRay'in uygulama/cihaz ayarları kullanılmaz, herkes dosyadaki TUN'a girer: istisna da olmaz.
+			// (Ortak elemede Direkt cihaz / Direkt uygulama IP'leri atlanıyor, onların QUIC'i tünelde takılıyordu.)
+			push(o, '\t\tmeta nfproto != ipv4 return');
+			push(o, '\t\tiifname != ' + lanset + ' return');
+			push(o, '\t\tfib daddr type { local, broadcast, multicast } return');
+			push(o, '\t\tip daddr @bypass4 return');
+			push(o, '\t\tjump quic_act');
+		} else guards('quic_act', 'udp');
 		push(o, '\t}');
 		push(o, '\tchain quic_act {');
 		push(o, '\t\tudp dport 443 reject with icmpx type port-unreachable');
