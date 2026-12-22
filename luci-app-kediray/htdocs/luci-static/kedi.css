@@ -300,3 +300,215 @@ html[data-kedi] body .cbi-dropdown[class*="cbi-button"] > ul,html[data-kedi] bod
 html[data-kedi] body .cbi-dropdown[class*="cbi-button"] > .open,html[data-kedi] body .cbi-dropdown.btn > .open{background:transparent!important;border-left:1px solid rgba(255,255,255,.35)!important;color:#fff!important}
 html[data-kedi] body .cbi-dropdown[class*="cbi-button"] > ul > li button,html[data-kedi] body .cbi-dropdown.btn > ul > li button{background:transparent!important;border:0!important;box-shadow:none!important;color:#fff!important}
 @media (max-width:600px){html[data-kedi] .kr-seg-sm button{padding:5px 10px}}
+
+/* ======================================================================
+   Tasarım 1.22: daha sakin yüzeyler, tek vurgu rengi, taşmayan mobil düzen
+   ====================================================================== */
+html[data-kedi]{--k-bg:#0F0B18;--k-bg2:#130E1F;--k-card:#191227;--k-card2:#231A37;--k-in:#130E1F;
+	--k-line:rgba(196,181,253,.11);--k-line2:rgba(196,181,253,.22);--k-mute:#9A8FB8;
+	--kr-accent:var(--k-a2);--k-shadow:none;--k-r1:18px;--k-r2:14px;--k-r3:10px}
+html[data-kedi="light"]{--k-bg:#F6F4FB;--k-bg2:#FFFFFF;--k-card:#FFFFFF;--k-card2:#F1ECFB;--k-in:#FAF8FF;
+	--k-line:rgba(60,30,120,.11);--k-line2:rgba(60,30,120,.22);--k-mute:#6B6089;--k-warn:#93600F;--k-good:#12803B}
+
+/* parlama ve sürekli nefes alma efektleri kapalı: ekran sakin, düşük güçlü telefonda akıcı */
+html[data-kedi] body .kr-seg,html[data-kedi] body .kr-seg button,html[data-kedi] body .kr-tag,html[data-kedi] body .btn,html[data-kedi] body .cbi-button,html[data-kedi] body .kr-smart .ks-chip{animation:none!important;box-shadow:none!important}
+html[data-kedi] body .kr-dot.kr-on{animation:none;background:var(--k-good);box-shadow:0 0 0 4px color-mix(in srgb,var(--k-good) 20%,transparent)}
+html[data-kedi] body .kr-dot.kr-err{background:var(--k-bad)}
+html[data-kedi] body .kr-dot{width:8px;height:8px;margin-right:10px}
+
+/* düğmeler */
+html[data-kedi] body .btn,html[data-kedi] body .cbi-button,html[data-kedi] body button.cbi-button{border-color:var(--k-line2)!important;background:var(--k-card2)!important;line-height:1.25;padding:8px 14px;min-height:36px;font-size:.95em}
+html[data-kedi] body .btn.cbi-button-action,html[data-kedi] body .btn.cbi-button-positive,html[data-kedi] body button.cbi-button.cbi-button-action,html[data-kedi] body button.cbi-button.cbi-button-positive,html[data-kedi] body .cbi-button-save,html[data-kedi] body .cbi-page-actions .cbi-button-apply{background:var(--k-a2)!important;border-color:transparent!important}
+html[data-kedi] body .btn.cbi-button-negative,html[data-kedi] body button.cbi-button.cbi-button-negative{background:transparent!important}
+
+/* başlık satırı, dil seçici, yakınlaştırma çubuğu */
+html[data-kedi] body #view h2:first-child{font-size:1.45em;margin:4px 0 16px!important}
+html[data-kedi] body #view h2 img{box-shadow:none}
+html[data-kedi] body .kr-lang button[aria-pressed=true]{background:var(--k-a2)!important}
+html[data-kedi] body .kr-lang{border-color:var(--k-line2)!important;background:var(--k-card)!important}
+html[data-kedi] body .kr-lang svg{stroke:var(--k-accent)}
+html[data-kedi] body .kr-lang svg *{stroke:var(--k-accent)}
+/* yüzen çubuk içerikteki düğmelerin üstünü örtüyordu: artık sayfanın sonunda durur */
+html[data-kedi] body #kr-zoom{position:static!important;width:max-content;margin:4px auto 20px;box-shadow:none!important;backdrop-filter:none;background:var(--k-card)!important}
+
+/* sekmeler */
+html[data-kedi] body .tabs,html[data-kedi] body .cbi-tabmenu{gap:4px;scrollbar-width:none}
+html[data-kedi] body .tabs > li.active > a,html[data-kedi] body .cbi-tabmenu > li.cbi-tab > a,html[data-kedi] body .cbi-tabmenu > li.active > a{background:transparent!important;box-shadow:inset 0 -2px 0 var(--k-accent)}
+html[data-kedi] body .tabs > li:hover > a{background:transparent!important}
+
+/* kartlar */
+html[data-kedi] body .kr-card,html[data-kedi] body .ka-card,html[data-kedi] body .kd-card{background:var(--k-card)!important;border:1px solid var(--k-line)!important;border-radius:var(--k-r1);box-shadow:none!important;padding:18px 20px}
+html[data-kedi] body .kr-grid > .kr-card:first-child{background:var(--k-card)!important}
+html[data-kedi] body .kr-card:hover{border-color:var(--k-line)!important}
+html[data-kedi] body .kr-card h3,html[data-kedi] body .ka-card h3{font-size:1.08em;line-height:1.3;margin:0 0 12px;padding:0;min-height:0}
+html[data-kedi] body .kr-ch{flex-direction:row}
+html[data-kedi] body .kr-ch .kr-caret{order:2;color:var(--k-mute);font-size:1em;text-align:right;width:auto}
+html[data-kedi] body .kr-cin > :last-child{margin-bottom:0}
+html[data-kedi] body .kr-app{border-bottom:1px solid var(--k-line);padding:11px 0;gap:14px}
+html[data-kedi] body .kr-app > div:first-child{min-width:0}
+html[data-kedi] body .kr-app .kr-sub{margin-top:2px}
+html[data-kedi] body .kr-tag{font-size:.74em;letter-spacing:0;padding:3px 9px;line-height:1.2;vertical-align:middle}
+html[data-kedi] body .kr-ping{padding:3px 9px;line-height:1.2;font-size:.84em;min-width:0}
+html[data-kedi] body .kr-good{background:color-mix(in srgb,var(--k-good) 16%,transparent);color:var(--k-good)}
+html[data-kedi] body .kr-mid{background:color-mix(in srgb,var(--k-warn) 16%,transparent);color:var(--k-warn)}
+html[data-kedi] body .kr-bad{background:color-mix(in srgb,var(--k-bad) 16%,transparent);color:var(--k-bad)}
+html[data-kedi] body .kr-mono{background:var(--k-in);font-size:.95em;padding:2px 7px}
+html[data-kedi] body .kr-addr{line-height:2}
+html[data-kedi] body .kr-srv{margin-top:14px}
+html[data-kedi] body .kr-srv select{flex:1 1 200px;min-width:0;height:38px}
+
+/* VPN | Direkt seçici: her sayfada aynı renkler (VPN mor, Direkt turkuaz, Engelle kırmızı) */
+html[data-kedi] body .kr-seg,html[data-kedi] body .ka-seg{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--k-line)!important;border-radius:11px;background:var(--k-in);overflow:visible;flex:none}
+html[data-kedi] body .kr-seg button,html[data-kedi] body .ka-seg button{border-radius:8px!important;padding:6px 14px!important;min-height:30px;font-weight:550;line-height:1.2;border:0!important;color:var(--k-soft)!important;background:transparent!important;white-space:nowrap}
+html[data-kedi] body .kr-seg button.kr-act,html[data-kedi] body .ka-seg button.a-vpn,html[data-kedi] body .ka-seg button.a-frag{background:var(--k-a2)!important;color:#fff!important}
+html[data-kedi] body .kr-seg button.kr-act.kr-direct,html[data-kedi] body .ka-seg button.a-dir{background:#0F766E!important;color:#fff!important}
+html[data-kedi] body .kr-seg button.kr-act.kr-block{background:#BE1F41!important;color:#fff!important}
+html[data-kedi] body .ka-seg button.a-warp{background:#B4540A!important;color:#fff!important}
+html[data-kedi] body .kr-seg button.kr-blockbtn{color:var(--k-bad)!important}
+
+/* bağlantı kartı */
+html[data-kedi] body .kk-hero{border-radius:22px;box-shadow:none;background:#2A1360;background:linear-gradient(120deg,#25104F 0%,color-mix(in srgb,var(--k-a1) 82%,#12072B) 55%,var(--k-a1) 100%);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr)}
+html[data-kedi] body .kk-hero-top{padding:26px 28px}
+html[data-kedi] body .kk-top{margin:0}
+html[data-kedi] body .kk-state{margin:0 0 14px;font-size:.92em}
+html[data-kedi] body .kk-hero .kr-dot.kr-on{background:#4ADE80;box-shadow:0 0 0 4px rgba(74,222,128,.22)}
+html[data-kedi] body .kk-title{font-size:clamp(32px,4vw,44px);font-weight:700}
+html[data-kedi] body .kk-sub{color:rgba(255,255,255,.8);margin-top:10px;font-size:.96em}
+html[data-kedi] body .kk-acts{margin-top:20px}
+html[data-kedi] body .kk-hero .kk-acts .btn.cbi-button{background:rgba(255,255,255,.1)!important;border:1px solid rgba(255,255,255,.24)!important;color:#fff!important;border-radius:11px!important;padding:10px 18px}
+html[data-kedi] body .kk-hero .kk-acts .btn.cbi-button:hover{background:rgba(255,255,255,.2)!important}
+html[data-kedi] body .kk-hero .kk-acts .btn.cbi-button-negative{background:#fff!important;color:#7F1231!important;border-color:#fff!important}
+html[data-kedi] body .kk-hero .kk-acts .btn.cbi-button-negative:hover{background:#FFE3E8!important}
+html[data-kedi] body .kk-hero .kk-acts .btn.cbi-button-positive{background:#fff!important;color:#3B1382!important;border-color:#fff!important}
+html[data-kedi] body .kk-live{margin:0;padding:26px 28px 0;gap:36px;align-items:flex-start;min-height:230px}
+html[data-kedi] body .kk-live .krl-spark{top:112px;bottom:0;left:0;right:0}
+html[data-kedi] body .kk-live .krl-tile > .krl-spark{height:auto}
+html[data-kedi] body .kk-live .krl-num{font-size:2.1em;font-weight:700}
+html[data-kedi] body .kk-live .krl-unit{font-size:.95em}
+html[data-kedi] body .kk-live .krl-lbl{font-size:.92em;margin:0 0 4px}
+html[data-kedi] body .kk-live .krl-peak{font-size:.86em;margin-top:4px}
+html[data-kedi] body .kk-live .krl-down{--c:#C4B5FD}
+html[data-kedi] body .kk-live .krl-up{--c:#5EEAD4}
+html[data-kedi] body .kk-live .krl-up .krl-line{stroke-dasharray:none;stroke-width:2}
+html[data-kedi] body .kk-live .krl-area{opacity:.2}
+html[data-kedi] body .kk-live .krl-up .krl-area{opacity:.1}
+html[data-kedi] body .kk-live .krl-lbl:before{content:'';display:inline-block;width:14px;height:3px;border-radius:2px;background:var(--c);margin-right:7px;vertical-align:middle}
+html[data-kedi] body .kk-live .krl-usw{top:22px;right:20px;font-size:.88em}
+html[data-kedi] body .krl-usw span.krl-on,html[data-kedi] body .krl-rsw span.krl-on{color:var(--k-ink);font-weight:650}
+html[data-kedi] body .kk-live .krl-usw span.krl-on{color:#fff}
+html[data-kedi] body .krl-usw span,html[data-kedi] body .krl-rsw span{opacity:.72}
+html[data-kedi] body .krl-usw span.krl-on,html[data-kedi] body .krl-rsw span.krl-on{opacity:1}
+
+/* oturum şeridi: dağılım halkası da burada */
+html[data-kedi] body .krl-strip{grid-template-columns:1fr 1fr 1.35fr 1fr}
+html[data-kedi] body .krl-strip .krl-tile,html[data-kedi] body .krl-strip .krl-ringcard{justify-content:flex-start;padding:16px 20px;border:0!important;border-left:1px solid var(--k-line)!important;border-radius:0;background:transparent!important;margin:0}
+html[data-kedi] body .krl-strip > :first-child{border-left:0!important}
+html[data-kedi] body .krl-strip .krl-lbl,html[data-kedi] body .krl-strip .krl-ringcard h3{font-size:.9em;font-weight:500;color:var(--k-soft)!important;margin:0 0 4px}
+html[data-kedi] body .krl-strip .krl-val{color:var(--k-ink)}
+html[data-kedi] body .krl-strip .krl-num{font-size:1.65em}
+html[data-kedi] body .krl-strip .krl-unit{font-size:.9em}
+html[data-kedi] body .krl-strip .krl-sub{font-size:.88em;line-height:1.6}
+html[data-kedi] body .krl-strip .krl-upc .krl-val{font-size:1.3em;margin-top:4px;white-space:normal}
+html[data-kedi] body .krl-strip .krl-ringhd{margin:0 0 6px;flex-wrap:nowrap}
+html[data-kedi] body .krl-strip .krl-rsw{font-size:.8em;margin:0;white-space:nowrap}
+html[data-kedi] body .krl-strip .krl-ring svg{width:58px;height:58px}
+html[data-kedi] body .krl-ring[data-m="io"] .krl-rv{stroke:var(--k-a2)}
+html[data-kedi] body .krl-ring[data-m="io"] .krl-rd{stroke:var(--k-direct)!important}
+
+/* araçlar */
+html[data-kedi] body .kk-toolgrid{grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
+html[data-kedi] body button.kk-tool{flex-direction:row;gap:13px;align-items:center;padding:13px 15px;box-shadow:none!important}
+html[data-kedi] body .kk-tool > div{min-width:0}
+html[data-kedi] body .kk-tool b{display:block;margin-bottom:2px}
+html[data-kedi] body .kk-tool span{word-break:normal;overflow-wrap:break-word}
+html[data-kedi] body .kk-ic{flex:none;width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:color-mix(in srgb,var(--k-a2) 20%,transparent);color:var(--k-accent)}
+html[data-kedi] body .kk-ic svg{width:20px;height:20px}
+
+/* tablolar */
+html[data-kedi] body .kr-table .btn{min-height:32px;padding:6px 11px;font-size:.9em}
+html[data-kedi] body .kr-mv .btn{border:0!important;background:transparent!important;min-width:24px;padding:0 4px!important;min-height:26px}
+html[data-kedi] body .kk-nodes .td:last-child,html[data-kedi] body .kk-devs .td:last-child{text-align:right}
+html[data-kedi] body .kk-nodes .btn.cbi-button-action{background:color-mix(in srgb,var(--k-a2) 22%,transparent)!important;color:var(--k-ink)!important;border-color:color-mix(in srgb,var(--k-a2) 60%,transparent)!important}
+html[data-kedi] body .kr-active{background:color-mix(in srgb,var(--k-a2) 10%,transparent)!important}
+
+@media (max-width:900px){
+	html[data-kedi] body .kk-hero{grid-template-columns:minmax(0,1fr)}
+	html[data-kedi] body .kk-hero-top{padding:22px 22px 4px}
+	html[data-kedi] body .kk-live{padding:18px 22px 0;min-height:210px}
+	html[data-kedi] body .krl-strip{grid-template-columns:1fr 1fr}
+	html[data-kedi] body .krl-strip .krl-ringcard,html[data-kedi] body .krl-strip .krl-tile.krl-upc{grid-column:1/-1;border-left:0!important;border-top:1px solid var(--k-line)!important}
+	html[data-kedi] body .krl-strip .krl-upc{flex-direction:row;justify-content:space-between;align-items:center}
+	html[data-kedi] body .krl-strip .krl-upc .krl-lbl{width:auto;margin:0}
+	html[data-kedi] body .krl-strip .krl-upc .krl-val{margin:0;font-size:1.1em}
+}
+@media (max-width:600px){
+	html[data-kedi] body #maincontent{padding-left:12px!important;padding-right:12px!important}
+	html[data-kedi] body .kr-card,html[data-kedi] body .ka-card{padding:16px}
+	html[data-kedi] body .kk-acts .btn{flex:1}
+	html[data-kedi] body .kk-live .krl-num{font-size:1.75em}
+	html[data-kedi] body .kk-live{gap:26px}
+	html[data-kedi] body .kk-live .krl-usw{position:absolute;top:auto;bottom:8px;right:14px}
+	html[data-kedi] body .krl-strip .krl-tile,html[data-kedi] body .krl-strip .krl-ringcard{padding:14px 16px}
+	html[data-kedi] body .kk-toolgrid{grid-template-columns:minmax(0,1fr);gap:0;border:1px solid var(--k-line);border-radius:var(--k-r1);background:var(--k-card);overflow:hidden}
+	html[data-kedi] body button.kk-tool{border:0!important;border-top:1px solid var(--k-line)!important;border-radius:0!important;background:transparent!important}
+	html[data-kedi] body button.kk-tool:first-child{border-top:0!important}
+	html[data-kedi] body .kr-srv > *,html[data-kedi] body .kr-srv select{flex:1 1 100%}
+	html[data-kedi] body .kr-card .kr-row > .btn{flex:1 1 auto}
+	/* sunucu ve cihaz satırları: ad solda, değer sağda, düğmeler tek sırada */
+	html[data-kedi] body .kk-nodes .tr,html[data-kedi] body .kk-devs .tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:13px 0;margin:0;border-top:1px solid var(--k-line)!important;align-items:center}
+	html[data-kedi] body .kk-nodes .tr.table-titles,html[data-kedi] body .kk-devs .tr.table-titles{display:none}
+	html[data-kedi] body .kk-nodes .td,html[data-kedi] body .kk-devs .td{display:block;padding:0!important;border:0!important;background:transparent!important;overflow:visible}
+	html[data-kedi] body .kk-nodes .kr-hide-sm,html[data-kedi] body .kk-devs .kr-hide-sm{display:none!important}
+	html[data-kedi] body .kk-nodes .kr-active{background:transparent!important}
+	html[data-kedi] body .kk-nodes .td:nth-child(2){grid-row:2;grid-column:1;color:var(--k-soft)!important;font-size:.9em}
+	html[data-kedi] body .kk-nodes .td:nth-child(4){grid-row:1;grid-column:2;text-align:right}
+	html[data-kedi] body .kk-nodes .td:last-child{grid-column:1/-1;display:flex!important;gap:6px;margin-top:10px;white-space:nowrap}
+	html[data-kedi] body .kk-nodes .td:last-child .btn{flex:1 1 auto;padding:8px 6px;min-height:38px;margin:0}
+	html[data-kedi] body .kk-devs .td:nth-child(2){text-align:right;color:var(--k-soft)!important;font-size:.92em}
+	html[data-kedi] body .kk-devs .td:nth-child(5),html[data-kedi] body .kk-devs .td:nth-child(6){grid-column:1/-1;margin-top:10px}
+	html[data-kedi] body .kk-devs .td:nth-child(6){margin-top:8px}
+	html[data-kedi] body .kk-devs .td:nth-child(6) .btn{width:100%;min-height:38px}
+	html[data-kedi] body .kk-devs .kr-seg{display:grid;grid-template-columns:1.15fr .8fr .85fr 1.15fr;width:100%;box-sizing:border-box}
+	html[data-kedi] body .kk-devs .kr-seg button{padding:8px 2px!important;min-height:36px;font-size:.88em;border-right:0!important}
+	html[data-kedi] body .cbi-dynlist .add-item .btn,html[data-kedi] body .cbi-dynlist .btn{overflow:visible;text-overflow:clip;flex:0 0 40px;padding:6px 0;min-width:40px}
+}
+html[data-kedi] body .kr-addr .kr-mono{white-space:nowrap;word-break:normal}
+@media (max-width:600px){html[data-kedi] body .kk-live .krl-usw{top:14px;bottom:auto;right:12px;font-size:.82em}html[data-kedi] body .kk-live .krl-usw span{padding:3px 4px}}
+html[data-kedi] body .ka-form input[type=checkbox]{width:auto;flex:none}
+html[data-kedi] body .ka-row{padding:11px 0;border-color:var(--k-line)}
+html[data-kedi] body .ka-row .ka-seg{margin:0}
+html[data-kedi] body ::placeholder{color:var(--k-mute)!important;opacity:1}
+/* Çekirdekler, Çekirdek ayarı, Günlük: aynı kart / rozet / uyarı dili */
+html[data-kedi] body .kc-card,html[data-kedi] body .ko-card{background:var(--k-card);border:1px solid var(--k-line);border-radius:var(--k-r1);padding:18px 20px}
+html[data-kedi] body .kc-grid,html[data-kedi] body .ko-card,html[data-kedi] body .ko-warn,html[data-kedi] body .kc-warn,html[data-kedi] body .kd-card{max-width:none}
+html[data-kedi] body .kc-badge,html[data-kedi] body .ko-badge,html[data-kedi] body .kd-badge,html[data-kedi] body .ka-tag:not(div):not(p){border-radius:999px;padding:3px 10px;line-height:1.25;background:var(--k-card2);color:var(--k-soft)}
+html[data-kedi] body .kc-badge.on,html[data-kedi] body .ko-badge.on,html[data-kedi] body .kd-badge.on,html[data-kedi] body .ka-tag.ka-on{background:color-mix(in srgb,var(--k-good) 16%,transparent);color:var(--k-good)}
+html[data-kedi] body .kc-badge.act{background:color-mix(in srgb,var(--k-a2) 24%,transparent);color:var(--k-accent)}
+html[data-kedi] body .kc-warn,html[data-kedi] body .ko-warn,html[data-kedi] body .kd-warn{border:1px solid color-mix(in srgb,var(--k-warn) 40%,transparent);background:color-mix(in srgb,var(--k-warn) 9%,transparent);border-radius:var(--k-r2)}
+html[data-kedi] body .kc-note,html[data-kedi] body .ko-note,html[data-kedi] body .kd-note,html[data-kedi] body .kc-path{opacity:1;color:var(--k-soft)}
+html[data-kedi] body .ko-tab{min-height:36px;border-color:var(--k-line2);color:var(--k-soft)}
+html[data-kedi] body .ko-tab.on{background:var(--k-a2);border-color:transparent;color:#fff}
+html[data-kedi] body .kl-stream{background:var(--k-in);border:1px solid var(--k-line);border-radius:var(--k-r2);padding:6px}
+html[data-kedi] body .kl-line{border-color:var(--k-line)}
+html[data-kedi] body .kl-line.kl-lv-error,html[data-kedi] body .kl-err-t{color:var(--k-bad)}
+html[data-kedi] body .kl-line.kl-lv-warn{color:var(--k-warn)}
+html[data-kedi] body .kl-err{border:1px solid color-mix(in srgb,var(--k-bad) 40%,transparent);background:color-mix(in srgb,var(--k-bad) 8%,transparent);border-radius:var(--k-r2);padding:12px 15px}
+html[data-kedi] body .kl-lvb{border-radius:999px;padding:2px 9px}
+html[data-kedi] body .kl-lvb.error{background:color-mix(in srgb,var(--k-bad) 18%,transparent);color:var(--k-bad)}
+html[data-kedi] body .kl-lvb.warn{background:color-mix(in srgb,var(--k-warn) 18%,transparent);color:var(--k-warn)}
+html[data-kedi] body .kl-lvb.info{background:color-mix(in srgb,var(--k-a2) 22%,transparent);color:var(--k-accent)}
+/* Trafik: grafik sayıların altında kendi alanında; indirme mor, yükleme turkuaz (Kontrol Paneli ile aynı) */
+html[data-kedi] body .krl-band,html[data-kedi] body .krl-pgrid,html[data-kedi] body .kr-traffic{--krl-g:var(--k-accent)!important;--krl-b:var(--k-direct)!important}
+html[data-kedi] body .krl-tile .krl-lbl{text-transform:none;letter-spacing:0;font-size:.88em;font-weight:500;color:var(--k-soft)}
+html[data-kedi] body .krl-band .krl-tile,html[data-kedi] body .krl-pgrid .krl-tile{justify-content:flex-start;background:var(--k-in);border-color:var(--k-line);border-radius:var(--k-r2);box-shadow:none}
+html[data-kedi] body .krl-band .krl-down,html[data-kedi] body .krl-band .krl-up{padding-bottom:84px}
+html[data-kedi] body .krl-band .krl-down .krl-spark,html[data-kedi] body .krl-band .krl-up .krl-spark{top:auto;bottom:0;height:72px}
+html[data-kedi] body .krl-band .krl-down{--c:var(--k-accent)}
+html[data-kedi] body .krl-band .krl-up{--c:var(--k-direct)}
+html[data-kedi] body .krl-band .krl-down .krl-val,html[data-kedi] body .krl-band .krl-up .krl-val{color:var(--k-ink)}
+html[data-kedi] body .krl-band .krl-sub,html[data-kedi] body .krl-pgrid .krl-sub,html[data-kedi] body .krl-band .krl-peak{font-size:.86em}
+html[data-kedi] body .krl-band .krl-unit,html[data-kedi] body .krl-pgrid .krl-unit{font-size:.85em}
+html[data-kedi] body .krl-pgrid .krl-bar,html[data-kedi] body .krl-band .krl-per .krl-bar{margin-top:8px}
+html[data-kedi] body .kc-name{color:var(--k-ink)!important}
+/* yapılandırma düzenleyicisi genel metin kutusu kuralı yüzünden 2 satıra düşüyordu */
+html[data-kedi] body textarea.ko-ed{min-height:360px!important}

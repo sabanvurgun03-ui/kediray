@@ -712,20 +712,31 @@ const DICT = {
 	"↔ Satırları kaydırma": ["↔ Don't wrap lines", "↔ Ne pas renvoyer à la ligne"],
 	"↵ Uzun satırları kaydır": ["↵ Wrap long lines", "↵ Renvoyer les longues lignes"],
 	"↻ Aboneliği güncelle": ["↻ Update subscription", "↻ Mettre à jour l'abonnement"],
+	"Aboneliği güncelle": ["Update subscription", "Mettre à jour l'abonnement"],
 	"⇄ Güvenli geçiş": ["⇄ Safe switch", "⇄ Basculement sûr"],
 	"⇆ Biçimlendir (girintiyi düzelt)": ["⇆ Format (fix indentation)", "⇆ Formater (corriger l'indentation)"],
 	"⏱ Hız testi": ["⏱ Speed test", "⏱ Test de vitesse"],
+	"Hız testi": ["Speed test", "Test de vitesse"],
+	"mihomo yapılandırması": ["mihomo configuration", "Configuration mihomo"],
+	"Xray yapılandırması": ["Xray configuration", "Configuration Xray"],
+	"sing-box yapılandırması": ["sing-box configuration", "Configuration sing-box"],
+	"+ Link / JSON ekle": ["+ Add link / JSON", "+ Ajouter lien / JSON"],
+	"+ Elle ekle": ["+ Add manually", "+ Ajouter manuellement"],
 	"⚙ Düzenle": ["⚙ Edit", "⚙ Modifier"],
 	"⚡ Ping ölç": ["⚡ Measure ping", "⚡ Mesurer le ping"],
+	"Ping ölç": ["Measure ping", "Mesurer le ping"],
 	"⚡ Tümünü ölç": ["⚡ Measure all", "⚡ Tout mesurer"],
+	"Tümünü ölç": ["Measure all", "Tout mesurer"],
 	"✅ Geçerli JSON": ["✅ Valid JSON", "✅ JSON valide"],
 	"✅ Yazım, alan ve Xray denetimi: hata yok.": ["✅ Syntax, field and Xray check: no errors.", "✅ Vérification de la syntaxe, des champs et d'Xray : aucune erreur."],
 	"✓ Ayarları denetle": ["✓ Check settings", "✓ Vérifier les réglages"],
+	"Ayarları denetle": ["Check settings", "Vérifier les réglages"],
 	"❌ Satır ": ["❌ Line ", "❌ Ligne "],
 	"⤢ Büyüt / küçült": ["⤢ Enlarge / shrink", "⤢ Agrandir / réduire"],
 	"🔎 Takılma avı": ["🔎 Stall hunt", "🔎 Chasse aux blocages"],
 	"🔒 Sertifikayı sabitle": ["🔒 Pin certificate", "🔒 Épingler le certificat"],
 	"🚀 En hızlıyı bul ve bağlan": ["🚀 Find the fastest and connect", "🚀 Trouver le plus rapide et se connecter"],
+	"En hızlıyı bul ve bağlan": ["Find the fastest and connect", "Trouver le plus rapide et se connecter"],
 	"🤝 Sunucu el sıkışması": ["🤝 Server handshake", "🤝 Poignée de main serveur"],
 	"Direkt yap": ["Make direct", "Passer en direct"],
 	"Sil": ["Delete", "Supprimer"],
@@ -870,6 +881,7 @@ const DICT = {
 	"verisi olan aylar": ["months with data", "mois avec données"],
 	"hev-socks5-tunnel yolu": ["hev-socks5-tunnel path", "Chemin de hev-socks5-tunnel"],
 	"🐢 Sayfa gecikmesi": ["🐢 Page latency", "🐢 Latence des pages"],
+	"Sayfa gecikmesi": ["Page latency", "Latence des pages"],
 	"✓ Bitti": ["✓ Done", "✓ Terminé"],
 	"Kontrol Paneli": ["Dashboard", "Tableau de bord"],
 	"Ayarlar": ["Settings", "Paramètres"],
@@ -1174,11 +1186,21 @@ function setLang(l) {
 	location.reload();
 }
 
+/* Dar ekranda sekme çubuğu yana kayar: açık sayfanın sekmesi görünür yere getirilir */
+function showTab(n) {
+	const ul = document.querySelector('#tabmenu .tabs'), li = ul && ul.querySelector('li.active');
+	if (!li) { if (n > 0) setTimeout(() => showTab(n - 1), 300); return; }
+	const u = ul.getBoundingClientRect(), r = li.getBoundingClientRect();
+	if (r.left < u.left || r.right > u.right) ul.scrollLeft += r.left - u.left - (u.width - r.width) / 2;
+	if (n > 0) setTimeout(() => showTab(0), 1200);   // stil dosyası geç gelirse genişlikler değişir: bir kez daha
+}
+
 let started = false;
 
 function start() {
 	if (started) return;
 	started = true;
+	showTab(20);
 	const go = () => {
 		if (LANG !== 'tr') {
 			['confirm', 'alert', 'prompt'].forEach(fn => {

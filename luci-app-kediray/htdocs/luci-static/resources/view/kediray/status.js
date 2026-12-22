@@ -101,7 +101,7 @@ function sparkSvg(vals, n) {
 	const top = Math.max(1024, ...vals), len = vals.length;
 	const pts = vals.map((v, i) => [(W - (len - 1 - i) * step), (H - 2 - (v / top) * (H - 6))]);
 	const f = v => v.toFixed(1);
-	const line = pts.map((p, i) => (i ? 'L' : 'M') + f(p[0]) + ',' + f(p[1])).join(' ');
+	const line = pts.map((p, i) => { if (!i) return 'M' + f(p[0]) + ',' + f(p[1]); const q = pts[i - 1], x = f((q[0] + p[0]) / 2); return 'C' + x + ',' + f(q[1]) + ' ' + x + ',' + f(p[1]) + ' ' + f(p[0]) + ',' + f(p[1]); }).join(' ');
 	const area = line + ' L' + f(pts[len - 1][0]) + ',' + H + ' L' + f(pts[0][0]) + ',' + H + ' Z';
 	return '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" class="krl-svg" aria-hidden="true">' +
 		'<path d="' + area + '" class="krl-area"/><path d="' + line + '" class="krl-line"/></svg>';
@@ -160,6 +160,17 @@ function pingBadge(ms, rtt, warm) {
 	if (!parts.length)
 		return h('span', { 'class': 'kr-ping ' + (ms < 150 ? 'kr-good' : ms < 400 ? 'kr-mid' : 'kr-bad'), 'title': tip }, ms + ' ms');
 	return h('span', { 'style': 'white-space:nowrap', 'title': tip }, parts);
+}
+/* Araç ikonları: tek tip çizgi SVG (sabit yollar) */
+const TOOL_ICONS = {
+	pulse: 'M3 12h4l3-7 4 14 3-7h4', check: 'M4 6h10M4 12h7M4 18h6M14 16l2.5 2.5L21 13', gauge: 'M4 18a8.5 8.5 0 1 1 16 0M12 15l4-5',
+	clock: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3.5 2', search: 'M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13M15.5 15.5L20 20',
+	link: 'M9.5 14.5l5-5M8 11l-2.5 2.5a3.5 3.5 0 0 0 5 5L13 16M11 8l2.5-2.5a3.5 3.5 0 0 1 5 5L16 13', code: 'M8 7l-5 5 5 5M16 7l5 5-5 5'
+};
+function toolIcon(k) {
+	const s = h('i', { 'class': 'kk-ic', 'aria-hidden': 'true' });
+	s.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + TOOL_ICONS[k] + '"/></svg>';
+	return s;
 }
 function btn(label, cls, fn, title) {
 	return h('button', { 'class': 'btn cbi-button ' + (cls || ''), 'title': title || '', 'click': ui.createHandlerFn(this, fn) }, label);
@@ -583,7 +594,7 @@ function krTheme() {
 		/* Kedi tasarım sistemi: ortak stil dosyası + koyu/açık tema (Otomatik = sistem teması) */
 		if (!document.getElementById('kedi-css') && document.head) {
 			const lk = document.createElement('link');
-			lk.id = 'kedi-css'; lk.rel = 'stylesheet'; lk.href = '/luci-static/kedi.css?v=1.19.93';
+			lk.id = 'kedi-css'; lk.rel = 'stylesheet'; lk.href = '/luci-static/kedi.css?v=1.22.0';
 			document.head.appendChild(lk);
 		}
 		const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
@@ -1113,16 +1124,16 @@ return view.extend({
 			: btn.call(this, st.enabled ? 'Durdur' : 'Başlat', st.enabled ? 'cbi-button-negative' : 'cbi-button-positive', () => this.doToggle(st));
 		dom.content(this.elStatus, [
 			h('div', { 'class': 'kk-top' }, [
-				h('div', { 'class': 'kk-state' }, [h('span', { 'class': 'kr-dot ' + dot }), txt, st.running ? [' · Açık: ', live(st.uptime)] : '']),
-				h('div', { 'class': 'kk-acts' }, [toggle, btn.call(this, 'Yeniden başlat', 'cbi-button-action', () => this.doRestart())])
+				h('div', { 'class': 'kk-state' }, [h('span', { 'class': 'kr-dot ' + dot }), txt, st.running ? [' · Açık: ', live(st.uptime)] : ''])
 			]),
-			h('div', { 'class': 'kk-title' }, st.running ? 'Bağlısın' : txt),
+			h('div', { 'class': 'kk-title' }, st.running ? 'Bağlısın' : (st.enabled ? 'Durdu' : txt)),
 			h('div', { 'class': 'kk-sub' }, [
 				st.running && act && act.name && !st.own ? [h('span', {}, 'Trafiğin'), ' ', h('b', {}, act.name), ' ', h('span', {}, 'üzerinden çıkıyor.'), ' '] : '',
 				(st.engine || 'Xray') + ' ', st.core || '?', st.own ? ' · Kendi yapılandırma: ' + (st.own_file || '-') : [' · Mod: ', modes[st.mode] || st.mode || '-'],
 				' · Yakalama: ', ({ mixed: 'Mixed (TCP çekirdek + UDP hev)', tun: 'TUN (hepsi hev-socks5-tunnel)', tproxy: 'TPROXY', redirect: 'Redirect (sadece TCP)', own: 'Dosyadaki TUN / redirect girişi', native: 'mihomo yerel mod (TUN)' })[st.capture] || st.capture || '-',
 				st.direct_dead ? ' · Direkt çıkış yok: "direkt" uygulamalar da VPN\'den çıkıyor' : ''
 			]),
+			h('div', { 'class': 'kk-acts' }, [btn.call(this, 'Yeniden başlat', '', () => this.doRestart()), toggle]),
 			cf.length ? h('div', { 'class': 'kr-warn' }, [
 				h('b', {}, 'Şu an ' + cf.join(', ') + ' çalışıyor. '),
 				'İkisi aynı anda trafiği yönetemez; KediRay kapalı bekliyor. "Güvenli geçiş" ' + cf.join(', ') +
@@ -1137,17 +1148,17 @@ return view.extend({
 				h('pre', { 'style': 'white-space:pre-wrap;margin:6px 0 0;font-size:.85em' }, st.last_error)
 			]) : ''
 		]);
-		const tool = (label, desc, fn) => h('button', { 'class': 'kk-tool', 'type': 'button', 'title': desc, 'click': ui.createHandlerFn(this, fn) }, [h('b', {}, label), h('span', {}, desc)]);
+		const tool = (icon, label, desc, fn) => h('button', { 'class': 'kk-tool', 'type': 'button', 'title': desc, 'click': ui.createHandlerFn(this, fn) }, [toolIcon(icon), h('div', {}, [h('b', {}, label), h('span', {}, desc)])]);
 		dom.content(this.elTools, [
 			h('h3', { 'class': 'kk-h' }, 'Araçlar'),
 			h('div', { 'class': 'kk-toolgrid' }, [
-				tool('Teşhis', 'İnternet gitmişse buna bas, çıkan metni olduğu gibi gönder.', () => this.doCheck()),
-				tool('✓ Ayarları denetle', 'Yazım/alan hatası ve Xray testi', () => this.doValidate()),
-				tool('⏱ Hız testi', 'Direkt ve VPN hızını karşılaştır', () => this.doSpeed()),
-				tool('🐢 Sayfa gecikmesi', 'Sayfa neden geç açılıyor: DNS mi, tünel mi?', () => this.doWebtest()),
-				tool('🔎 Takılma avı', 'Tarayıcıda takılan adresleri arka arkaya dener: takılma DNS\'te mi bağlantıda mı?', () => this.doHunt()),
-				tool('🤝 Sunucu el sıkışması', 'Sunucu bağlantıyı kaç kez düşürüyor (günlükteki EOF hatası)', () => this.doDial()),
-				tool('{ } ' + (st.engine || 'Xray') + ' yapılandırması', 'Üretilen tam config.json', () => this.showConfig())
+				tool('pulse', 'Teşhis', 'İnternet gitmişse buna bas, çıkan metni olduğu gibi gönder.', () => this.doCheck()),
+				tool('check', 'Ayarları denetle', 'Yazım/alan hatası ve Xray testi', () => this.doValidate()),
+				tool('gauge', 'Hız testi', 'Direkt ve VPN hızını karşılaştır', () => this.doSpeed()),
+				tool('clock', 'Sayfa gecikmesi', 'Sayfa neden geç açılıyor: DNS mi, tünel mi?', () => this.doWebtest()),
+				tool('search', 'Takılma avı', 'Tarayıcıda takılan adresleri arka arkaya dener: takılma DNS\'te mi bağlantıda mı?', () => this.doHunt()),
+				tool('link', 'Sunucu el sıkışması', 'Sunucu bağlantıyı kaç kez düşürüyor (günlükteki EOF hatası)', () => this.doDial()),
+				tool('code', (st.engine || 'Xray') + ' yapılandırması', 'Üretilen tam config.json', () => this.showConfig())
 			])
 		]);
 		if (st.own) {
@@ -1193,8 +1204,8 @@ return view.extend({
 				btn.call(this, 'Bu sunucuya bağlan', 'cbi-button-action', () => this.doUse(sel.value), 'Elle seç (otomatik geçiş kapanır)')
 			] : h('span', { 'class': 'kr-sub' }, 'Sunucu yok')),
 			h('div', { 'class': 'kr-row' }, [
-				btn.call(this, '⚡ Ping ölç', '', () => this.doPing(null)),
-				btn.call(this, '🚀 En hızlıyı bul ve bağlan', 'cbi-button-positive', () => this.doBest()),
+				btn.call(this, 'Ping ölç', '', () => this.doPing(null)),
+				btn.call(this, 'En hızlıyı bul ve bağlan', '', () => this.doBest()),
 				(this.nodes || []).some(n => n.insecure) ? btn.call(this, '🔒 Sertifikayı sabitle', '', () => this.doPin(null), 'Sunucunun şu anki sertifikasını sabitler; değiştiyse tüneli yeniden başlatır (internet gittiyse bas)') : ''
 			])
 		]);
@@ -1586,7 +1597,7 @@ return view.extend({
 	renderApps(apps) {
 		if (this.ownHide(this.elApps)) return;
 		const rows = apps.filter(a => a.enabled).map(a => h('div', { 'class': 'kr-app' }, [
-			h('div', {}, [h('b', {}, a.name), h('div', { 'class': 'kr-sub' }, [a.ports ? 'port ' + a.ports : '', a.ips ? ' · ' + a.ips + ' IP bloğu' : '', a.domains ? ' · ' + a.domains + ' alan adı' : ''])]),
+			h('div', {}, [h('b', {}, a.name), h('div', { 'class': 'kr-sub' }, [a.ports ? 'port ' + a.ports : '', a.ips ? a.ips + ' IP bloğu' : '', a.domains ? a.domains + ' alan adı' : ''].filter(Boolean).join(' · '))]),
 			h('div', { 'class': 'kr-seg' }, [
 				h('button', { 'title': 'VPN: Bu uygulamanın trafiği VPN tünelinden çıkar. Operatör ne yaptığını görmez, siteler seni VPN sunucusunun IP\'siyle görür. Tünel koparsa bağlantı da kopar.', 'class': a.route === 'vpn' ? 'kr-act' : '', 'click': ui.createHandlerFn(this, () => a.route !== 'vpn' && this.doApp(a.sec, 'vpn')) }, 'VPN'),
 				h('button', { 'title': 'Direkt: Tünele girmez, doğrudan hattan çıkar. En düşük ping; VPN yeniden başlasa bile bağlantı kopmaz. Siteler seni operatörün IP\'siyle görür (oyun ve görüntülü görüşme için uygun).', 'class': a.route === 'direct' ? 'kr-act kr-direct' : '', 'click': ui.createHandlerFn(this, () => a.route !== 'direct' && this.doApp(a.sec, 'direct')) }, 'Direkt')
@@ -1621,13 +1632,13 @@ return view.extend({
 		]));
 		this.card(this.elNodes, 'nodes', 'Sunucular (' + nodes.length + ')', [
 			h('div', { 'class': 'kr-row', 'style': 'margin:0 0 10px' }, [
-				btn.call(this, '⚡ Tümünü ölç', 'cbi-button-action', () => this.doPing(null)),
+				btn.call(this, 'Tümünü ölç', '', () => this.doPing(null)),
 				btn.call(this, '+ Link / JSON ekle', 'cbi-button-positive', () => this.showAdd()),
 				btn.call(this, '+ Elle ekle', '', () => this.openEditor(null)),
-				btn.call(this, '↻ Aboneliği güncelle', '', () => this.doSub()),
+				btn.call(this, 'Aboneliği güncelle', '', () => this.doSub()),
 				nodes.some(n => n.insecure) ? btn.call(this, '🔒 Sertifikayı sabitle', '', () => this.doPin(null), 'Sunucunun şu anki sertifikasını sabitler; değiştiyse tüneli yeniden başlatır') : ''
 			]),
-			nodes.length ? h('table', { 'class': 'table kr-table' }, [
+			nodes.length ? h('table', { 'class': 'table kr-table kk-nodes' }, [
 				h('tr', { 'class': 'tr table-titles' }, [
 					h('th', { 'class': 'th' }, 'Ad'), h('th', { 'class': 'th' }, 'Tür'), h('th', { 'class': 'th kr-hide-sm' }, 'Adres'),
 					h('th', { 'class': 'th', 'title': 'Ping = sunucuya ağ gecikmesi · tünel = açık bağlantıdaki istek (parantez içi: sıfırdan bağlanma)' }, 'Ping'), h('th', { 'class': 'th' }, '')
@@ -1683,7 +1694,7 @@ return view.extend({
 		]) : '';
 		const chk = h('input', { 'type': 'checkbox', 'checked': this.autoOff ? '' : null, 'change': ui.createHandlerFn(this, ev => this.doAutoDirect(ev.target.checked)) });
 		const autoRow = h('label', { 'style': 'display:flex;gap:8px;align-items:center;margin:0 0 10px;cursor:pointer' }, [chk, 'Direkt seçilenler her durumda direkt çıksın (hat VPN\'siz çıkamıyorsa o cihaz internetsiz kalabilir)']);
-		this.card(this.elDevs, 'devs', 'Cihazlar (' + on + ' bağlı)', h('div', {}, [warn, autoRow, h('table', { 'class': 'table kr-table' }, [
+		this.card(this.elDevs, 'devs', 'Cihazlar (' + on + ' bağlı)', h('div', {}, [warn, autoRow, h('table', { 'class': 'table kr-table kk-devs' }, [
 			h('tr', { 'class': 'tr table-titles' }, ['Cihaz', 'IP', 'MAC', 'Bağlı süre', 'Yön', ''].map((x, i) =>
 				h('th', { 'class': 'th' + (i === 2 || i === 3 ? ' kr-hide-sm' : '') }, x))),
 			...rows, ...offRows
@@ -1772,9 +1783,10 @@ return view.extend({
 			lb.loaded = true; lb.boot = sv.boot; lb.pd = sv.pd; lb.pu = sv.pu; lb.hd = sv.hd; lb.hu = sv.hu; lb.cd = 0; lb.cu = 0;
 		}
 		if (!again) {
+			const first = !this.lastStats;   // ilk örnekte fark hesaplanamaz: geçmişe sahte 0 yazılmaz, son bilinen hız gösterilir
 			const r = this.trafficLive(s);
-			const dn = r.vd + r.dd, up = r.vu + r.du;
-			lb.hd.push(dn); lb.hu.push(up);
+			const dn = first ? (lb.hd[lb.hd.length - 1] || 0) : r.vd + r.dd, up = first ? (lb.hu[lb.hu.length - 1] || 0) : r.vu + r.du;
+			if (!first) { lb.hd.push(dn); lb.hu.push(up); }
 			if (lb.hd.length > N) lb.hd.shift();
 			if (lb.hu.length > N) lb.hu.shift();
 			lb.pd = Math.max(lb.pd, dn); lb.pu = Math.max(lb.pu, up);
@@ -1830,7 +1842,7 @@ return view.extend({
 		this.elNode = h('div', { 'class': 'kr-card' });
 		this.elApps = h('div', { 'class': 'kr-card' });
 		this.elNodes = h('div', { 'class': 'kr-card', 'style': 'margin-bottom:14px' });
-		this.elDevs = h('div', { 'class': 'kr-card' });
+		this.elDevs = h('div', { 'class': 'kr-card', 'style': 'margin-bottom:16px' });
 		this.elWn = h('div', {});
 
 		this.renderStatus(st);
@@ -1866,12 +1878,11 @@ return view.extend({
 				this.elStatus,
 				h('div', { 'class': 'kk-live' }, [this.buildRateSeg(), this.lb.parts.down, this.lb.parts.up])
 			]),
-			h('div', { 'class': 'krl-strip kr-traffic' }, [this.lb.parts.sdown, this.lb.parts.sup, this.lb.parts.upc]),
+			h('div', { 'class': 'krl-strip kr-traffic' }, [this.lb.parts.sdown, this.lb.parts.sup, this.lb.parts.ring, this.lb.parts.upc]),
 			h('div', { 'class': 'kr-grid kk-two' }, [this.elNode, this.elApps]),
-			this.lb.parts.ring,
-			this.elTools,
+			this.elDevs,
 			this.elNodes,
-			this.elDevs
+			this.elTools
 		]);
 	},
 

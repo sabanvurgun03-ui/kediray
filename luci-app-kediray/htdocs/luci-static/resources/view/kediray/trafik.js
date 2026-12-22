@@ -95,7 +95,7 @@ function sparkSvg(vals, n) {
 	const top = Math.max(1024, ...vals), len = vals.length;
 	const pts = vals.map((v, i) => [(W - (len - 1 - i) * step), (H - 2 - (v / top) * (H - 6))]);
 	const f = v => v.toFixed(1);
-	const line = pts.map((p, i) => (i ? 'L' : 'M') + f(p[0]) + ',' + f(p[1])).join(' ');
+	const line = pts.map((p, i) => { if (!i) return 'M' + f(p[0]) + ',' + f(p[1]); const q = pts[i - 1], x = f((q[0] + p[0]) / 2); return 'C' + x + ',' + f(q[1]) + ' ' + x + ',' + f(p[1]) + ' ' + f(p[0]) + ',' + f(p[1]); }).join(' ');
 	const area = line + ' L' + f(pts[len - 1][0]) + ',' + H + ' L' + f(pts[0][0]) + ',' + H + ' Z';
 	return '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" class="krl-svg" aria-hidden="true">' +
 		'<path d="' + area + '" class="krl-area"/><path d="' + line + '" class="krl-line"/></svg>';
@@ -610,7 +610,7 @@ function krTheme() {
 		/* Kedi tasarım sistemi: ortak stil dosyası + koyu/açık tema (Otomatik = sistem teması) */
 		if (!document.getElementById('kedi-css') && document.head) {
 			const lk = document.createElement('link');
-			lk.id = 'kedi-css'; lk.rel = 'stylesheet'; lk.href = '/luci-static/kedi.css?v=1.19.93';
+			lk.id = 'kedi-css'; lk.rel = 'stylesheet'; lk.href = '/luci-static/kedi.css?v=1.22.0';
 			document.head.appendChild(lk);
 		}
 		const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
@@ -1674,15 +1674,15 @@ return view.extend({
 		return el;
 	},
 
-	renderLiveBand(s, r, again) {
+	renderLiveBand(s, r, again, first) {
 		const lb = this.lb, N = LIVE_N;
 		if (!lb.loaded) {   // sekme değişince sıfırlanmasın: tepe değerler ve çizgi geçmişi tarayıcıdan geri yüklenir
 			const sv = loadLive(s);
 			lb.loaded = true; lb.boot = sv.boot; lb.pd = sv.pd; lb.pu = sv.pu; lb.hd = sv.hd; lb.hu = sv.hu; lb.cd = 0; lb.cu = 0;
 		}
 		if (!again) {
-			const dn = r.vd + r.dd, up = r.vu + r.du;
-			lb.hd.push(dn); lb.hu.push(up);
+			const dn = first ? (lb.hd[lb.hd.length - 1] || 0) : r.vd + r.dd, up = first ? (lb.hu[lb.hu.length - 1] || 0) : r.vu + r.du;
+			if (!first) { lb.hd.push(dn); lb.hu.push(up); }
 			if (lb.hd.length > N) lb.hd.shift();
 			if (lb.hu.length > N) lb.hu.shift();
 			lb.pd = Math.max(lb.pd, dn); lb.pu = Math.max(lb.pu, up);
@@ -1750,6 +1750,7 @@ return view.extend({
 
 	renderTraffic(s) {
 		if (!s || !s.counters || !s.today) { this.card(this.elTraffic, 'traffic', 'Trafik', h('div', { 'class': 'kr-sub' }, 'Henüz veri yok')); this.trafficBuilt = false; return; }
+		const first = !this.lastStats;   // ilk örnekte fark hesaplanamaz: grafiğe sahte 0 yazılmaz
 		const r = this.trafficLive(s);
 		if (!this.trafficBuilt) {
 			this.elLive = h('div', {});
@@ -1805,7 +1806,7 @@ return view.extend({
 			this.trafficBuilt = true;
 		}
 
-		this.renderLiveBand(s, r);
+		this.renderLiveBand(s, r, false, first);
 
 		this.renderPeriods(s);
 
@@ -1884,7 +1885,7 @@ return view.extend({
 
 	renderApps(apps) {
 		const rows = apps.filter(a => a.enabled).map(a => h('div', { 'class': 'kr-app' }, [
-			h('div', {}, [h('b', {}, a.name), h('div', { 'class': 'kr-sub' }, [a.ports ? 'port ' + a.ports : '', a.ips ? ' · ' + a.ips + ' IP bloğu' : '', a.domains ? ' · ' + a.domains + ' alan adı' : ''])]),
+			h('div', {}, [h('b', {}, a.name), h('div', { 'class': 'kr-sub' }, [a.ports ? 'port ' + a.ports : '', a.ips ? a.ips + ' IP bloğu' : '', a.domains ? a.domains + ' alan adı' : ''].filter(Boolean).join(' · '))]),
 			h('div', { 'class': 'kr-seg' }, [
 				h('button', { 'title': 'VPN: Bu uygulamanın trafiği VPN tünelinden çıkar. Operatör ne yaptığını görmez, siteler seni VPN sunucusunun IP\'siyle görür. Tünel koparsa bağlantı da kopar.', 'class': a.route === 'vpn' ? 'kr-act' : '', 'click': ui.createHandlerFn(this, () => a.route !== 'vpn' && this.doApp(a.sec, 'vpn')) }, 'VPN'),
 				h('button', { 'title': 'Direkt: Tünele girmez, doğrudan hattan çıkar. En düşük ping; VPN yeniden başlasa bile bağlantı kopmaz. Siteler seni operatörün IP\'siyle görür (oyun ve görüntülü görüşme için uygun).', 'class': a.route === 'direct' ? 'kr-act kr-direct' : '', 'click': ui.createHandlerFn(this, () => a.route !== 'direct' && this.doApp(a.sec, 'direct')) }, 'Direkt')
