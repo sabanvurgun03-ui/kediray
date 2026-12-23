@@ -1,6 +1,7 @@
 'use strict';
 'require view';
 'require view.kediray.i18n as i18n';
+'require view.kediray.band as band';
 'require view.kediray.conns as conns';
 'require fs';
 'require ui';
@@ -594,7 +595,7 @@ function krTheme() {
 		/* Kedi tasarım sistemi: ortak stil dosyası + koyu/açık tema (Otomatik = sistem teması) */
 		if (!document.getElementById('kedi-css') && document.head) {
 			const lk = document.createElement('link');
-			lk.id = 'kedi-css'; lk.rel = 'stylesheet'; lk.href = '/luci-static/kedi.css?v=1.22.0';
+			lk.id = 'kedi-css'; lk.rel = 'stylesheet'; lk.href = '/luci-static/kedi.css?v=1.22.1';
 			document.head.appendChild(lk);
 		}
 		const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
@@ -1108,6 +1109,23 @@ return view.extend({
 	/* mihomo / sing-box + kendi yapılandırma modu: Xray'e ait sunucu/uygulama/cihaz kartları gizlenir */
 	ownHide(el) { el.style.display = this.own ? 'none' : ''; return !!this.own; },
 
+	/* Hücresel bant ve sinyal satırı; modem bant bilgisi vermiyorsa (qmodem yok) hiç görünmez */
+	renderBand(j) {
+		const el = this.elBand;
+		if (!j) return;   // anlık okuma hatası: son değer kalsın
+		const b = j.error ? { none: 'unsupported' } : band.parse(j);
+		el.style.display = b.none === 'unsupported' ? 'none' : '';
+		if (b.none === 'unsupported') return;
+		if (b.none) { dom.content(el, h('span', { 'class': 'kb-m' }, 'Şebekeye bağlı değil.')); return; }
+		const r = b.cells[0].rsrp, n = band.level(r), bars = [];
+		for (let i = 1; i <= 5; i++) bars.push(h('i', { 'class': i <= n ? 'on' : '', 'style': 'height:' + (4 + i * 4) + 'px' }));
+		dom.content(el, [
+			h('span', { 'class': 'kb-bars ' + band.LV[n][0], 'aria-hidden': 'true' }, bars),
+			h('div', { 'class': 'kb-t' }, [h('b', {}, b.cells.map(c => c.name).join(' + ')), h('span', { 'class': 'kb-m' }, b.net)]),
+			r == null ? '' : h('div', { 'class': 'kb-t kb-r' }, [h('b', { 'class': 'kb-lv ' + band.LV[n][0] }, band.LV[n][1]), h('span', { 'class': 'kb-m' }, r + ' dBm')])
+		]);
+	},
+
 	renderStatus(st) {
 		st = st || {};
 		if (this.ownPrev !== undefined && this.ownPrev !== !!st.own) { location.reload(); return; }
@@ -1133,6 +1151,7 @@ return view.extend({
 				' · Yakalama: ', ({ mixed: 'Mixed (TCP çekirdek + UDP hev)', tun: 'TUN (hepsi hev-socks5-tunnel)', tproxy: 'TPROXY', redirect: 'Redirect (sadece TCP)', own: 'Dosyadaki TUN / redirect girişi', native: 'mihomo yerel mod (TUN)' })[st.capture] || st.capture || '-',
 				st.direct_dead ? ' · Direkt çıkış yok: "direkt" uygulamalar da VPN\'den çıkıyor' : ''
 			]),
+			this.elBand,
 			h('div', { 'class': 'kk-acts' }, [btn.call(this, 'Yeniden başlat', '', () => this.doRestart()), toggle]),
 			cf.length ? h('div', { 'class': 'kr-warn' }, [
 				h('b', {}, 'Şu an ' + cf.join(', ') + ' çalışıyor. '),
@@ -1839,6 +1858,7 @@ return view.extend({
 		this.buildLiveBand();
 		this.elStatus = h('div', { 'class': 'kk-hero-top' });
 		this.elTools = h('div', { 'class': 'kk-tools' });
+		this.elBand = h('div', { 'class': 'kk-band', 'style': 'display:none' });
 		this.elNode = h('div', { 'class': 'kr-card' });
 		this.elApps = h('div', { 'class': 'kr-card' });
 		this.elNodes = h('div', { 'class': 'kr-card', 'style': 'margin-bottom:14px' });
@@ -1857,6 +1877,9 @@ return view.extend({
 		poll.add(() => runJson(['status', '--json']).then(s => { if (s) this.renderStatus(s); }), 5);
 		// canlı hız ve oturum toplamı (2 sn'de bir)
 		poll.add(() => runJson(['stats']).then(s => this.renderLiveBand(s)), 2);
+		// bant ve sinyal: modeme AT sorgusu gider, sık okunmaz
+		const band1 = () => runJson(['band', 'now']).then(b => this.renderBand(b));
+		band1(); poll.add(band1, 15);
 		// cihaz listesi: yeni bağlanan/ayrılan görünsün (değişmediyse tabloya dokunulmaz)
 		poll.add(() => Promise.all([runJson(['devices']), this.fetchDirect()]).then(([d]) => {
 			if (!d) return;

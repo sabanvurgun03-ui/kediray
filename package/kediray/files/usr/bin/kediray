@@ -3457,6 +3457,21 @@ band_info() { # modemin bant listesi (qmodem get_lockband çıktısı, JSON)
 	band_qm get_lockband "{\"config_section\":\"$sec\"}"
 }
 
+band_now() { # arayüzdeki bant kartları: bağlı hücreler + RSRP/SINR + LTE ek taşıyıcıları (JSON). Yalnız okur; hücre kimliği vb. verilmez
+	local sec cur js sig port ca=""
+	sec=$(band_sec)
+	[ -n "$sec" ] && ubus list qmodem >/dev/null 2>&1 || { echo '{"error":"qmodem/modem bulunamadı"}'; return 1; }
+	cur=$(band_qm get_current_band "{\"config_section\":\"$sec\"}")
+	js=$(band_qm cell_info "{\"config_section\":\"$sec\"}")
+	# NSA'da her değer iki kez gelir; hangisine ait olduğu extra_info'da (LTE / NR) yazar
+	sig=$({ jsonfilter -s "$js" -e '@.modem_info[@.key="RSRP"]'; jsonfilter -s "$js" -e '@.modem_info[@.key="SINR"]'; } 2>/dev/null | sed '/^$/d' | paste -sd, -)
+	# get_current_band LTE'de yalnız ana hücreyi verir; ek taşıyıcılar (CA) Quectel'in AT+QCAINFO yanıtındadır
+	port=$(uci -q get "qmodem.$sec.at_port")
+	[ -n "$port" ] && ca=$(jsonfilter -s "$(band_qm send_at "{\"config_section\":\"$sec\",\"params\":\"{\\\"at\\\":\\\"AT+QCAINFO\\\",\\\"port\\\":\\\"$port\\\"}\"}")" -e '@.at_cfg.res' 2>/dev/null \
+		| sed -n 's/^.*+QCAINFO: *//p' | tr -cd 'A-Za-z0-9 ,.\n-' | sed 's/^/"/;s/$/"/' | paste -sd, -)
+	printf '{"cur":%s,"sig":[%s],"ca":[%s]}\n' "${cur:-null}" "$sig" "$ca"
+}
+
 cmd_band() { # scan [--bg] | unlock | status | auto on|off
 	case "$1" in
 		scan)
@@ -3479,6 +3494,7 @@ cmd_band() { # scan [--bg] | unlock | status | auto on|off
 		smart-status) band_smart_status ;;
 		cancel) mkdir -p "$RUN"; : > "$RUN/band.cancel"; echo "iptal istendi" ;;
 		info) band_info ;;
+		now) band_now ;;
 		status)
 			band_recover >/dev/null
 			local run=0
@@ -3494,7 +3510,7 @@ cmd_band() { # scan [--bg] | unlock | status | auto on|off
 				*) echo "kullanım: kediray band auto on|off" >&2; return 1 ;;
 			esac
 			uci commit "$CONF"; echo "Otomatik bant seçimi: $2" ;;
-		*) echo "kullanım: kediray band scan [--bg] | smart [--bg] --class C --bands \"id id\" | cancel | info | unlock | restore | status | auto on|off" >&2; return 1 ;;
+		*) echo "kullanım: kediray band scan [--bg] | smart [--bg] --class C --bands \"id id\" | cancel | info | now | unlock | restore | status | auto on|off" >&2; return 1 ;;
 	esac
 }
 
@@ -4387,7 +4403,7 @@ case "$cmd" in
 	add|app|app-add|app-del|device|node-enable|import-xwrt|restore|autodirect) lic_gate ;;
 	node) case "$1" in save|del) lic_gate ;; esac ;;
 	warp) case "$1" in status|"") ;; *) lic_gate ;; esac ;;
-	band) case "$1" in status|info|scan|"") ;; *) lic_gate ;; esac ;;
+	band) case "$1" in status|info|now|scan|"") ;; *) lic_gate ;; esac ;;
 esac
 case "$cmd" in
 	license) cmd_license "$@" ;;

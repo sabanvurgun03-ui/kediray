@@ -1,6 +1,7 @@
 'use strict';
 'require view';
 'require view.kediray.i18n as i18n';
+'require view.kediray.band as band';
 'require ui';
 'require form';
 'require uci';
@@ -65,7 +66,7 @@ function krTheme() {
 		/* Kedi tasarım sistemi: ortak stil dosyası + koyu/açık tema (Otomatik = sistem teması) */
 		if (!document.getElementById('kedi-css') && document.head) {
 			const lk = document.createElement('link');
-			lk.id = 'kedi-css'; lk.rel = 'stylesheet'; lk.href = '/luci-static/kedi.css?v=1.22.0';
+			lk.id = 'kedi-css'; lk.rel = 'stylesheet'; lk.href = '/luci-static/kedi.css?v=1.22.1';
 			document.head.appendChild(lk);
 		}
 		const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
@@ -172,9 +173,21 @@ function krSmartBand() {
 			+ '.kr-smart tr.ks-best td{background:rgba(34,163,85,.14)}'
 			+ '.kr-smart .ks-tag{display:inline-block;margin-left:6px;padding:0 6px;border-radius:5px;font-size:10px;background:rgba(34,163,85,.25);color:#22a355;font-weight:600}'
 			+ '.kr-smart .ks-sub{display:block;font-size:11px;opacity:.6}'
-			+ '.kr-smart .ks-sig{display:inline-flex;align-items:flex-end;gap:2px;height:14px}'
-			+ '.kr-smart .ks-sig i{display:block;width:4px;background:rgba(128,128,128,.35);border-radius:1px}'
-			+ '.kr-smart .ks-sig i.on{background:#22a355}'
+			+ '.ks-sig{display:inline-flex;align-items:flex-end;gap:3px}'
+			+ '.ks-sig i{display:block;width:5px;background:rgba(128,128,128,.35);border-radius:3px}'
+			+ '.ks-sig.g i.on{background:var(--k-good,#22a355)}.ks-sig.a i.on{background:var(--k-warn,#d99a2b)}.ks-sig.d i.on{background:var(--k-bad,#e05252)}'
+			+ '.ks-now{max-width:460px;margin:0 0 12px;box-sizing:border-box;padding:14px 16px;border:1px solid var(--k-line,rgba(128,128,128,.35));border-radius:14px;background:var(--k-in,rgba(128,128,128,.07));color:var(--k-ink,inherit);line-height:1.35}'
+			+ '.ks-now .kn-r{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}'
+			+ '.ks-now .kn-b{font-size:1.75em;font-weight:600;margin-right:6px}'
+			+ '.ks-now .kn-m{font-size:.86em;color:var(--k-soft,inherit)}'
+			+ '.ks-now .kn-p{font-size:.82em;padding:3px 10px;border-radius:999px;white-space:nowrap;background:color-mix(in srgb,var(--k-a2,#7c3aed) 24%,transparent);color:var(--k-accent,inherit)}'
+			+ '.ks-now .kn-p.g{background:color-mix(in srgb,var(--k-good,#22a355) 16%,transparent);color:var(--k-good,#22a355)}'
+			+ '.ks-now .kn-p.a{background:color-mix(in srgb,var(--k-warn,#d99a2b) 16%,transparent);color:var(--k-warn,#d99a2b)}'
+			+ '.ks-now .kn-p.d{background:color-mix(in srgb,var(--k-bad,#e05252) 16%,transparent);color:var(--k-bad,#e05252)}'
+			+ '.ks-now .kn-s{display:flex;align-items:center;gap:10px}'
+			+ '.ks-now .kn-v{display:flex;gap:28px;margin-top:8px}.ks-now .kn-v b{display:block;font-weight:600}'
+			+ '.ks-now .kn-l{border-top:1px solid var(--k-line,rgba(128,128,128,.35));margin-top:12px;padding-top:12px}'
+			+ '.ks-now .kn-f{margin-top:12px}'
 			+ '.kr-smart .ks-bad{color:#e05252}'
 			+ '.kr-smart .ks-note{margin:8px 0;font-size:13px}';
 		document.head.appendChild(st);
@@ -191,13 +204,75 @@ function krSmartBand() {
 	const ctl = h('div');
 	const out = h('div');
 
-	const sigBars = rsrp => {
-		const n = rsrp == null ? 0 : (rsrp >= -85 ? 5 : rsrp >= -95 ? 4 : rsrp >= -105 ? 3 : rsrp >= -115 ? 2 : 1);
-		const el = h('span', { 'class': 'ks-sig', 'title': rsrp == null ? '' : rsrp + ' dBm' });
-		for (let i = 1; i <= 5; i++) el.appendChild(h('i', { 'class': i <= n ? 'on' : '', 'style': 'height:' + (3 + i * 2) + 'px' }));
+	const LV = band.LV, sigLv = band.level;
+	const sigBars = (rsrp, big) => {
+		const n = sigLv(rsrp);
+		const el = h('span', { 'class': 'ks-sig ' + LV[n][0], 'title': rsrp == null ? '' : rsrp + ' dBm' });
+		for (let i = 1; i <= 5; i++) el.appendChild(h('i', { 'class': i <= n ? 'on' : '', 'style': 'height:' + (big ? 3 + i * 4 : 3 + i * 2.5) + 'px' }));
 		return el;
 	};
 	const num = (v, d) => (v == null || isNaN(v)) ? '—' : Number(v).toFixed(d);
+
+	/* Şu anki bant kartı: "kediray band now" (yalnız okur, hattı kesmez). Sekme görünürken 10 sn'de bir, tarama sürerken okunmaz. */
+	const now = h('div', { 'class': 'ks-now' }, h('span', { 'class': 'kn-m' }, 'Modemin bant bilgisi okunuyor…'));
+	const W = { j: null, err: '', busy: false, miss: 0 };
+	const lockText = () => {   // modemin izin verdiği bantlar: tümü açıksa kilit yok
+		if (!S.lb) return '';
+		const lim = [];
+		[['LTE', '4G', 'B'], ['NR_NSA', 'NSA', 'N'], ['NR', 'SA', 'N']].forEach(c => {
+			const e = S.lb[c[0]] || {}, av = (e.available_band || []).map(b => String(b.band_id));
+			const lk = (Array.isArray(e.lock_band) ? e.lock_band : String(e.lock_band || '').split(',')).map(x => String(x).trim()).filter(x => x);
+			if (!av.length || !lk.length || av.every(b => lk.indexOf(b) >= 0)) return;
+			lim.push(c[1] + ' ' + (lk.length <= 4 ? lk.map(b => c[2] + b).join('+') : lk.length + '/' + av.length));
+		});
+		return lim.length ? ['Açık bantlar:', ' ' + lim.join(' · ')] : 'Bant kilidi yok';
+	};
+	const drawNow = () => {
+		const msg = t => { now.textContent = ''; now.appendChild(h('span', { 'class': 'kn-m' }, t)); };
+		if (S.running) return msg('Tarama sürüyor, bitince yenilenir.');
+		if (W.err) return msg(W.err);
+		if (!W.j) return;
+		const b = band.parse(W.j);
+		if (b.none) return msg(b.none === 'offline' ? 'Şebekeye bağlı değil.' : 'Bu modem anlık bant bilgisi vermiyor.');
+		const bw = c => c.bw ? c.bw + ' MHz' : '';
+		const c0 = b.cells[0], r0 = c0.rsrp, q0 = c0.sinr, lv = LV[sigLv(r0)];
+		now.textContent = '';
+		now.appendChild(h('div', { 'class': 'kn-r' }, [
+			h('div', {}, [h('span', { 'class': 'kn-b' }, c0.name), h('span', { 'class': 'kn-m' }, bw(c0))]),
+			h('div', { 'class': 'kn-s' }, [h('span', { 'class': 'kn-p' }, b.net),
+				r0 == null ? null : sigBars(r0, true), r0 == null ? null : h('span', { 'class': 'kn-p ' + lv[0] }, lv[1])])
+		]));
+		now.appendChild(h('div', { 'class': 'kn-v' }, [
+			h('div', {}, [h('span', { 'class': 'kn-m' }, 'Güç (RSRP)'), h('b', {}, r0 == null ? '—' : r0 + ' dBm')]),
+			h('div', {}, [h('span', { 'class': 'kn-m' }, 'Kalite (SINR)'), h('b', {}, q0 == null ? '—' : q0 + ' dB')])
+		]));
+		b.cells.slice(1).forEach(c => {
+			const r = c.rsrp, an = b.cells[0].nr && !c.nr && c.role === 'pcc';
+			now.appendChild(h('div', { 'class': 'kn-r kn-l' }, [
+				h('div', {}, [h('b', {}, '+ ' + c.name), ' ', h('span', { 'class': 'kn-m' }, [
+					an ? h('span', {}, '4G çapa') : null, an && bw(c) ? ' · ' : null, bw(c)])]),
+				r == null ? null : h('div', { 'class': 'kn-s' }, [h('span', { 'class': 'kn-m' }, r + ' dBm'), sigBars(r)])
+			]));
+		});
+		const lt = lockText();
+		if (lt) now.appendChild(h('div', { 'class': 'kn-m kn-f' }, Array.isArray(lt) ? [h('span', {}, lt[0]), lt[1]] : lt));
+	};
+	const readNow = () => {
+		if (W.busy || S.running) return Promise.resolve();
+		W.busy = true;
+		return kr(['band', 'now']).then(r => {
+			const j = JSON.parse(r.stdout);
+			W.err = j.error ? 'Modemin bant bilgisi okunamadı (qmodem kurulu mu?).' : ''; W.j = j;
+		}).catch(() => { W.err = 'Modemin bant bilgisi okunamadı.'; }).then(() => { W.busy = false; drawNow(); });
+	};
+	const readLock = () => kr(['band', 'info']).then(r => { const j = JSON.parse(r.stdout); if (j.lockband) { S.lb = j.lockband; drawNow(); } }).catch(() => {});
+	const nowTick = () => {
+		if (!now.isConnected && ++W.miss > 3) return;
+		const go = now.offsetParent !== null && !document.hidden;
+		const again = ms => setTimeout(nowTick, ms);
+		if (!go) return again(1000);
+		readNow().then(() => again(10000));
+	};
 
 	const drawCtl = () => {
 		root.classList.toggle('ks-busy', S.running);
@@ -296,7 +371,7 @@ function krSmartBand() {
 				const was = S.running;
 				S.last = j; S.running = !!j.running;
 				if (!S.running) S.cancelling = false;
-				if (was !== S.running) drawCtl();
+				if (was !== S.running) { drawCtl(); drawNow(); if (!S.running) { readNow(); readLock(); } }
 			}
 			drawOut();
 			if (S.running) S.timer = setTimeout(poll, 2500);
@@ -305,7 +380,7 @@ function krSmartBand() {
 
 	const go = ids => {
 		S.running = true; S.cancelling = false; S.t0 = Date.now(); S.last = { running: 1, total: ids.length, done: 0, phase: 'Başlatılıyor…', cls: S.cls, rows: [] };
-		drawCtl(); drawOut();
+		drawCtl(); drawOut(); drawNow();
 		kr(['band', 'smart', '--bg', '--class', S.cls, '--bands', ids.join(' '), '--wait', String(S.wait), '--measure', S.meas, '--apply', S.apply ? '1' : '0'])
 			.then(r => {
 				const t = ((r && r.stdout) || '') + ((r && r.stderr) || '');
@@ -344,10 +419,11 @@ function krSmartBand() {
 		try { const j = JSON.parse(r.stdout); S.lb = j.lockband || null; S.err = j.error || ''; }
 		catch (e) { S.err = 'Modemin bant bilgisi okunamadı (qmodem kurulu mu?).'; }
 		if (!S.lb && !S.err) S.err = 'Modemin bant bilgisi okunamadı.';
-		drawCtl();
+		drawCtl(); drawNow();
 	}).catch(e => { S.err = 'Bant bilgisi alınamadı: ' + e; drawCtl(); });
 	S.timer = setTimeout(poll, 600);   // sayfa yenilense bile süren / biten taramayı göster
-	return root;
+	setTimeout(nowTick, 300);
+	return { now: now, smart: root, refresh: () => { readNow(); readLock(); } };
 }
 
 
@@ -696,15 +772,21 @@ return view.extend({
 		o = s.taboption('adv', form.Value, 'api_port', 'Xray API portu'); o.datatype = 'port'; o.default = '10085';
 		o = s.taboption('adv', form.Value, 'xray_bin', 'Xray çekirdek yolu', 'Boş = /usr/share/kediray/bin/xray');
 
+		let kb = null, kbUsed = {};
+		const kbPart = p => { if (!kb || kbUsed[p]) { kb = krSmartBand(); kbUsed = {}; } kbUsed[p] = 1; return kb[p]; };   // iki satır aynı durumu paylaşır; form yeniden çizilirse yenisi
+		o = s.taboption('band', form.DummyValue, '_bandnow', 'Şu anki bant');
+		o.cfgvalue = () => '';
+		o.renderWidget = function () { return kbPart('now'); };
+
 		o = s.taboption('band', form.DummyValue, '_smart', 'Akıllı band seçimi');
 		o.cfgvalue = () => '';
-		o.renderWidget = function () { return krSmartBand(); };
+		o.renderWidget = function () { return kbPart('smart'); };
 
 		o = s.taboption('band', form.Button, '_bandunlock', 'Bant kilidini kaldır');
 		o.inputtitle = 'Tüm bantları aç';
 		o.inputstyle = 'remove';
 		o.onclick = function () {
-			return fs.exec('/usr/bin/kediray', ['band', 'unlock']).then(r => ui.addNotification(null, E('p', {}, (r.stdout || r.stderr || 'Tamam').trim()), 'info'));
+			return fs.exec('/usr/bin/kediray', ['band', 'unlock']).then(r => ui.addNotification(null, E('p', {}, (r.stdout || r.stderr || 'Tamam').trim()), 'info')).then(() => { if (kb) kb.refresh(); });
 		};
 
 		o = s.taboption('look', form.DummyValue, '_look', 'Tema');
