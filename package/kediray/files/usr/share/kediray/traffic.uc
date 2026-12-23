@@ -208,7 +208,7 @@ if (CMD == 'report') {
 		if (p) return c.t - n(p.last) < 150;
 		return lv.rx + lv.tx > 0;
 	};
-	let others = { n: 0, today: { rx: 0, tx: 0 }, month: { rx: 0, tx: 0 }, total: { rx: 0, tx: 0 } };
+	let others = { n: 0, today: { rx: 0, tx: 0 }, month: { rx: 0, tx: 0 }, total: { rx: 0, tx: 0 }, list: [] };
 	let add2 = (t, v) => { t.rx += v.rx; t.tx += v.tx; };
 	for (let ip, e in s.dev) {
 		let lv = devlive(e, cd[ip]);
@@ -222,13 +222,16 @@ if (CMD == 'report') {
 		if (tot.rx + tot.tx <= 0) continue;
 		// Ağdan ayrılan cihaz listeden kalkar; verisi saklanır, geri bağlanınca geri gelir (toplamlar eksilmez)
 		if (!online(ip, e, lv)) {
+			let td = dsum(today);
 			others.n += 1;
-			add2(others.today, dsum(today)); add2(others.month, dsum(month)); add2(others.total, tot);
+			if (td.rx + td.tx > 0) push(others.list, { ip: ip, name: e.name ?? '', mac: e.mac ?? '', today: td });   // bugün kullanıp ayrılanlar (AW1K Panel)
+			add2(others.today, td); add2(others.month, dsum(month)); add2(others.total, tot);
 			continue;
 		}
 		push(devs, { ip: ip, name: e.name ?? '', mac: e.mac ?? '', counter: cd[ip] ?? null,
 			today: dsum(today), week: dsum(week), month: dsum(month), total: tot });
 	}
+	others.list = slice(sort(others.list, (a, b) => (b.today.rx + b.today.tx) - (a.today.rx + a.today.tx)), 0, 20);
 	devs = sort(devs, (a, b) => ((b.today.rx + b.today.tx) - (a.today.rx + a.today.tx)) || ((b.total.rx + b.total.tx) - (a.total.rx + a.total.tx)));
 	if (length(devs) > 40) devs = slice(devs, 0, 40);
 
