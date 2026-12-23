@@ -3048,6 +3048,7 @@ cmd_domain_find() { # <alan adı> -> "alan adı<TAB>tür" (ana|alt|ilgili|yok); 
 # ---- Otomatik en iyi bant / frekans (isteğe bağlı; qmodem gerekir) ----
 # Her bandı tek tek kilitleyip sinyali ölçer (RSRP + SINR + bant genişliği), en iyi N bandı birlikte kilitler.
 # Tarama sırasında hat ~25 sn/bant kesilir; bu yüzden varsayılan olarak yalnızca seçilen saatte (gece) çalışır.
+join_ln() { awk -v s="$1" '{ printf "%s%s", (NR > 1 ? s : ""), $0 } END { if (NR) print "" }'; }   # satırları birleştirir (OpenWrt busybox'ında paste yok)
 band_sec() { uci -q show qmodem 2>/dev/null | awk -F'[.=]' '$3 == "modem-device" { print $2; exit }'; }
 band_qm() { ubus call qmodem "$1" "$2" 2>/dev/null; }
 band_prog() { echo "$*" > "$RUN/band.progress"; }
@@ -3132,7 +3133,7 @@ band_scan() {
 	list=$(uget main.band_auto_bands | tr ',' ' ')
 	: > "$orig"; : > "$resf"
 	for cls in $classes; do
-		echo "$cls $(band_locked "$sec" "$cls" | paste -sd, -)" >> "$orig"
+		echo "$cls $(band_locked "$sec" "$cls" | join_ln ,)" >> "$orig"
 	done
 	cp "$orig" /etc/kediray.band.orig 2>/dev/null   # elle geri dönmek için kalıcı kopya
 	band_prog "başlıyor"
@@ -3170,7 +3171,7 @@ band_scan() {
 			sc=$(awk -v r="$rsrp" -v s="$sinr" -v b="$bw" 'BEGIN{printf "%.1f", s + (r + 110) / 2 + b / 5}')
 			echo "$cls $cand $rsrp $sinr $bw $sc" >> "$resf"
 		done
-		best=$(awk -v c="$cls" '$1 == c && $6 > -50 { print $6, $2 }' "$resf" | sort -rn | head -n "$keep" | awk '{print $2}' | paste -sd, -)
+		best=$(awk -v c="$cls" '$1 == c && $6 > -50 { print $6, $2 }' "$resf" | sort -rn | head -n "$keep" | awk '{print $2}' | join_ln ,)
 		if [ -n "$best" ]; then
 			band_lock "$sec" "$cls" "$best"
 			log "bant taraması: $cls -> $best"
@@ -3189,7 +3190,7 @@ band_scan() {
 		say "bant taraması: seçilen bantla internet gelmedi, eski bant kilidi geri yükleniyor"
 		while read -r cls res; do
 			[ -n "$cls" ] || continue
-			[ -n "$res" ] || res=$(band_avail "$sec" "$cls" | paste -sd, -)
+			[ -n "$res" ] || res=$(band_avail "$sec" "$cls" | join_ln ,)
 			band_lock "$sec" "$cls" "$res"
 		done < "$orig"
 		band_wait "$sec" >/dev/null 2>&1; band_ifup
@@ -3197,7 +3198,7 @@ band_scan() {
 		uci commit "$CONF"; band_prog "bitti (geri alındı)"; rm -f /etc/kediray.band.scanning
 		return 0
 	fi
-	uci set "$CONF.main.band_last=$(date '+%d.%m.%Y %H:%M') — $(for cls in $classes; do printf '%s: %s  ' "$cls" "$(band_locked "$sec" "$cls" | paste -sd, -)"; done)"
+	uci set "$CONF.main.band_last=$(date '+%d.%m.%Y %H:%M') — $(for cls in $classes; do printf '%s: %s  ' "$cls" "$(band_locked "$sec" "$cls" | join_ln ,)"; done)"
 	uci commit "$CONF"
 	band_prog "bitti"
 	rm -f /etc/kediray.band.scanning
@@ -3208,7 +3209,7 @@ band_unlock() { # tüm bantlar açık
 	local sec cls
 	sec=$(band_sec); [ -n "$sec" ] || { echo "qmodem/modem bulunamadı" >&2; return 1; }
 	for cls in LTE NR NR_NSA; do
-		avail=$(band_avail "$sec" "$cls" | paste -sd, -)
+		avail=$(band_avail "$sec" "$cls" | join_ln ,)
 		[ -n "$avail" ] && band_lock "$sec" "$cls" "$avail"
 	done
 	band_wait "$sec" >/dev/null 2>&1; band_ifup
@@ -3235,7 +3236,7 @@ bs_put() { # <aşama> [bitti]  — arayüzün okuduğu durum dosyası (band_smar
 	band_prog "${1:-bitti}"
 }
 bs_cells() { # <sec> -> bağlı hücrelerin bantları (örn. N78+B3)
-	jsonfilter -s "$(band_qm get_current_band "{\"config_section\":\"$1\"}")" -e '@.current_band.cells[*].band_name' 2>/dev/null | sed '/^$/d' | paste -sd+ -
+	jsonfilter -s "$(band_qm get_current_band "{\"config_section\":\"$1\"}")" -e '@.current_band.cells[*].band_name' 2>/dev/null | sed '/^$/d' | join_ln +
 }
 bs_rsrp() { # <sec> -> RSRP (sayı) ya da hata
 	local r
@@ -3321,7 +3322,7 @@ bs_online() { # seçilen bantla internet geldi mi? (VPN açıksa tünel üzerind
 }
 bs_restore() { # band_smart içinden: eski kilidi geri yükle
 	local r="$orig"
-	[ -n "$r" ] || r=$(band_avail "$sec" "$cls" | paste -sd, -)
+	[ -n "$r" ] || r=$(band_avail "$sec" "$cls" | join_ln ,)
 	band_lock "$sec" "$cls" "$r"
 	band_wait "$sec" >/dev/null 2>&1; band_ifup
 }
@@ -3361,10 +3362,10 @@ band_smart() { # --class NR_NSA|NR|LTE --bands "78 1 3" --wait 15 --measure spee
 	# bant kimliği -> görünen ad (N78, B3 ...)
 	jsonfilter -s "$js" -e "@.lockband.$cls.available_band[*].band_id" 2>/dev/null > "$nf.1"
 	jsonfilter -s "$js" -e "@.lockband.$cls.available_band[*].band_name" 2>/dev/null > "$nf.2"
-	paste "$nf.1" "$nf.2" > "$nf" 2>/dev/null; rm -f "$nf.1" "$nf.2"
+	awk -v f="$nf.1" '{ a = ""; getline a < f; print a "\t" $0 }' "$nf.2" > "$nf" 2>/dev/null; rm -f "$nf.1" "$nf.2"
 
 	rm -f "$RUN/band.cancel"; : > "$resf"
-	orig=$(band_locked "$sec" "$cls" | paste -sd, -)
+	orig=$(band_locked "$sec" "$cls" | join_ln ,)
 	echo "$cls $orig" > "$RUN/band.orig"
 	cp "$RUN/band.orig" /etc/kediray.band.orig 2>/dev/null   # tarama yarıda kalırsa band_recover buradan geri yükler
 	: > /etc/kediray.band.scanning
@@ -3430,7 +3431,7 @@ band_smart() { # --class NR_NSA|NR|LTE --bands "78 1 3" --wait 15 --measure spee
 		if [ -n "$best" ]; then note="Eski band kilidi geri yüklendi (en iyi bant tabloda işaretli)."
 		else note="Hiçbir bantta ölçüm alınamadı; eski band kilidi geri yüklendi."; fi
 	fi
-	uci set "$CONF.main.band_last=$(date '+%d.%m.%Y %H:%M') — akıllı seçim ($cls): $(band_locked "$sec" "$cls" | paste -sd, -)"
+	uci set "$CONF.main.band_last=$(date '+%d.%m.%Y %H:%M') — akıllı seçim ($cls): $(band_locked "$sec" "$cls" | join_ln ,)"
 	uci commit "$CONF"
 	dn=$tot
 	bs_put "" 1
@@ -3464,11 +3465,11 @@ band_now() { # arayüzdeki bant kartları: bağlı hücreler + RSRP/SINR + LTE e
 	cur=$(band_qm get_current_band "{\"config_section\":\"$sec\"}")
 	js=$(band_qm cell_info "{\"config_section\":\"$sec\"}")
 	# NSA'da her değer iki kez gelir; hangisine ait olduğu extra_info'da (LTE / NR) yazar
-	sig=$({ jsonfilter -s "$js" -e '@.modem_info[@.key="RSRP"]'; jsonfilter -s "$js" -e '@.modem_info[@.key="SINR"]'; } 2>/dev/null | sed '/^$/d' | paste -sd, -)
+	sig=$({ jsonfilter -s "$js" -e '@.modem_info[@.key="RSRP"]'; jsonfilter -s "$js" -e '@.modem_info[@.key="SINR"]'; } 2>/dev/null | sed '/^$/d' | join_ln ,)
 	# get_current_band LTE'de yalnız ana hücreyi verir; ek taşıyıcılar (CA) Quectel'in AT+QCAINFO yanıtındadır
 	port=$(uci -q get "qmodem.$sec.at_port")
 	[ -n "$port" ] && ca=$(jsonfilter -s "$(band_qm send_at "{\"config_section\":\"$sec\",\"params\":\"{\\\"at\\\":\\\"AT+QCAINFO\\\",\\\"port\\\":\\\"$port\\\"}\"}")" -e '@.at_cfg.res' 2>/dev/null \
-		| sed -n 's/^.*+QCAINFO: *//p' | tr -cd 'A-Za-z0-9 ,.\n-' | sed 's/^/"/;s/$/"/' | paste -sd, -)
+		| sed -n 's/^.*+QCAINFO: *//p' | tr -cd 'A-Za-z0-9 ,.\n-' | sed 's/^/"/;s/$/"/' | join_ln ,)
 	printf '{"cur":%s,"sig":[%s],"ca":[%s]}\n' "${cur:-null}" "$sig" "$ca"
 }
 
@@ -3525,7 +3526,7 @@ band_recover() { # [--force]  yarım kalan taramadan sonra bantları eski kilide
 	if [ -s /etc/kediray.band.orig ]; then
 		while read -r cls ids; do
 			[ -n "$cls" ] || continue
-			[ -n "$ids" ] || ids=$(band_avail "$sec" "$cls" | paste -sd, -)
+			[ -n "$ids" ] || ids=$(band_avail "$sec" "$cls" | join_ln ,)
 			band_lock "$sec" "$cls" "$ids"
 		done < /etc/kediray.band.orig
 	else
