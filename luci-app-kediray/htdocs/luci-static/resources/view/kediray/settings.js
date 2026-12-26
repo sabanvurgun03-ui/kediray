@@ -205,8 +205,8 @@ function krSmartBand() {
 	const out = h('div');
 
 	const LV = band.LV, sigLv = band.level;
-	const sigBars = (rsrp, big) => {
-		const n = sigLv(rsrp);
+	const sigBars = (rsrp, big, lvl) => {
+		const n = lvl == null ? sigLv(rsrp) : lvl;
 		const el = h('span', { 'class': 'ks-sig ' + LV[n][0], 'title': rsrp == null ? '' : rsrp + ' dBm' });
 		for (let i = 1; i <= 5; i++) el.appendChild(h('i', { 'class': i <= n ? 'on' : '', 'style': 'height:' + (big ? 3 + i * 4 : 3 + i * 2.5) + 'px' }));
 		return el;
@@ -235,12 +235,12 @@ function krSmartBand() {
 		const b = band.parse(W.j);
 		if (b.none) return msg(b.none === 'offline' ? 'Şebekeye bağlı değil.' : 'Bu modem anlık bant bilgisi vermiyor.');
 		const bw = c => c.bw ? c.bw + ' MHz' : '';
-		const c0 = b.cells[0], r0 = c0.rsrp, q0 = c0.sinr, lv = LV[sigLv(r0)];
+		const c0 = b.cells[0], r0 = c0.rsrp, q0 = c0.sinr, pl = band.pctLevel(b.pct), lv = LV[pl];
 		now.textContent = '';
 		now.appendChild(h('div', { 'class': 'kn-r' }, [
 			h('div', {}, [h('span', { 'class': 'kn-b' }, c0.name), h('span', { 'class': 'kn-m' }, bw(c0))]),
 			h('div', { 'class': 'kn-s' }, [h('span', { 'class': 'kn-p' }, b.net),
-				r0 == null ? null : sigBars(r0, true), r0 == null ? null : h('span', { 'class': 'kn-p ' + lv[0] }, lv[1])])
+				b.pct == null ? null : sigBars(r0, true, pl), b.pct == null ? null : h('span', { 'class': 'kn-p ' + lv[0] }, [(i18n.lang === 'tr' ? '%' + b.pct : b.pct + '%') + ' · ', h('span', {}, lv[1])])])
 		]));
 		now.appendChild(h('div', { 'class': 'kn-v' }, [
 			h('div', {}, [h('span', { 'class': 'kn-m' }, 'Güç (RSRP)'), h('b', {}, r0 == null ? '—' : r0 + ' dBm')]),

@@ -3458,14 +3458,14 @@ band_info() { # modemin bant listesi (qmodem get_lockband çıktısı, JSON)
 	band_qm get_lockband "{\"config_section\":\"$sec\"}"
 }
 
-band_now() { # arayüzdeki bant kartları: bağlı hücreler + RSRP/SINR + LTE ek taşıyıcıları (JSON). Yalnız okur; hücre kimliği vb. verilmez
-	local sec cur js sig port ca=""
+band_now() { # arayüzdeki bant kartları: bağlı hücreler + RSRP/SINR/RSSI/RSRQ + LTE ek taşıyıcıları (JSON). Yalnız okur; hücre kimliği vb. verilmez
+	local sec cur js sig port k ca=""
 	sec=$(band_sec)
 	[ -n "$sec" ] && ubus list qmodem >/dev/null 2>&1 || { echo '{"error":"qmodem/modem bulunamadı"}'; return 1; }
 	cur=$(band_qm get_current_band "{\"config_section\":\"$sec\"}")
 	js=$(band_qm cell_info "{\"config_section\":\"$sec\"}")
 	# NSA'da her değer iki kez gelir; hangisine ait olduğu extra_info'da (LTE / NR) yazar
-	sig=$({ jsonfilter -s "$js" -e '@.modem_info[@.key="RSRP"]'; jsonfilter -s "$js" -e '@.modem_info[@.key="SINR"]'; } 2>/dev/null | sed '/^$/d' | join_ln ,)
+	sig=$(for k in RSRP SINR RSSI RSRQ; do jsonfilter -s "$js" -e "@.modem_info[@.key=\"$k\"]"; done 2>/dev/null | sed '/^$/d' | join_ln ,)
 	# get_current_band LTE'de yalnız ana hücreyi verir; ek taşıyıcılar (CA) Quectel'in AT+QCAINFO yanıtındadır
 	port=$(uci -q get "qmodem.$sec.at_port")
 	[ -n "$port" ] && ca=$(jsonfilter -s "$(band_qm send_at "{\"config_section\":\"$sec\",\"params\":\"{\\\"at\\\":\\\"AT+QCAINFO\\\",\\\"port\\\":\\\"$port\\\"}\"}")" -e '@.at_cfg.res' 2>/dev/null \

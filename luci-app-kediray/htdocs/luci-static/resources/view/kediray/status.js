@@ -1117,12 +1117,12 @@ return view.extend({
 		el.style.display = b.none === 'unsupported' ? 'none' : '';
 		if (b.none === 'unsupported') return;
 		if (b.none) { dom.content(el, h('span', { 'class': 'kb-m' }, 'Şebekeye bağlı değil.')); return; }
-		const r = b.cells[0].rsrp, n = band.level(r), bars = [];
+		const r = b.cells[0].rsrp, p = b.pct, n = band.pctLevel(p), bars = [];
 		for (let i = 1; i <= 5; i++) bars.push(h('i', { 'class': i <= n ? 'on' : '', 'style': 'height:' + (4 + i * 4) + 'px' }));
 		dom.content(el, [
 			h('span', { 'class': 'kb-bars ' + band.LV[n][0], 'aria-hidden': 'true' }, bars),
 			h('div', { 'class': 'kb-t' }, [h('b', {}, b.cells.map(c => c.name).join(' + ')), h('span', { 'class': 'kb-m' }, b.net)]),
-			r == null ? '' : h('div', { 'class': 'kb-t kb-r' }, [h('b', { 'class': 'kb-lv ' + band.LV[n][0] }, band.LV[n][1]), h('span', { 'class': 'kb-m' }, r + ' dBm')])
+			p == null ? '' : h('div', { 'class': 'kb-t kb-r' }, [h('b', { 'class': 'kb-lv ' + band.LV[n][0] }, [(i18n.lang === 'tr' ? '%' + p : p + '%') + ' · ', h('span', {}, band.LV[n][1])]), h('span', { 'class': 'kb-m' }, r == null ? '' : r + ' dBm')])
 		]);
 	},
 
