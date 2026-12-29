@@ -303,7 +303,8 @@ return view.extend({
 		const via = h('select', { 'change': ui.createHandlerFn(this, ev => this.warpSet(['warp', 'via', ev.target.value])) }, mq
 			? [h('option', { 'value': 'direct' }, 'Doğrudan hattan (düşük ping)'), h('option', { 'value': 'vpn' }, 'VPN sunucusunun içinden')]
 			: [h('option', { 'value': 'vpn' }, 'VPN sunucusunun içinden (önerilen)'), h('option', { 'value': 'direct' }, 'Doğrudan hattan')]);
-		via.value = w.via || (mq ? 'direct' : 'vpn');
+		via.value = w.main ? 'direct' : (w.via || (mq ? 'direct' : 'vpn'));
+		if (w.main) via.disabled = true;
 		const net = h('select', { 'change': ui.createHandlerFn(this, ev => this.warpSet(['warp', 'net', ev.target.value])) }, [
 			h('option', { 'value': 'h3' }, 'UDP 443 (düşük ping)'), h('option', { 'value': 'h2' }, 'TCP 443 (UDP kesilen hatta)')]);
 		net.value = w.net;
@@ -322,7 +323,13 @@ return view.extend({
 						h('button', { 'class': 'btn cbi-button', 'click': ui.createHandlerFn(this, () => this.warpSet(['warp', w.enabled ? 'off' : 'on'])) }, w.enabled ? 'Kapat' : 'Aç'),
 						h('button', { 'class': 'btn cbi-button cbi-button-negative', 'click': ui.createHandlerFn(this, () => this.warpSet(['warp', 'forget'])) }, 'Hesabı sil')])
 			]),
-			reg ? h('div', { 'class': 'ka-row' }, [h('div', {}, 'WARP bağlantı yolu'), via]) : '',
+			reg && w.enabled && w.can_main ? h('div', { 'class': 'ka-row' }, [
+				h('div', {}, [h('b', {}, 'Ana çıkış (VPN sunucusuz)'), h('div', { 'class': 'ka-sub' }, 'Açıkken VPN sunucusu kullanılmaz; Direkt seçili olanlar dışındaki her şey WARP üzerinden çıkar. WARP bağlantısı SNI\'dan engelleniyorsa "WARP bağlantı türü"nü TCP 443 (h2) yapıp SNI Bypass\'ı açık bırak.')]),
+				h('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap' }, [
+					h('button', { 'class': 'btn cbi-button' + (w.main ? '' : ' cbi-button-action'), 'click': ui.createHandlerFn(this, () => this.warpSet(['warp', 'main', w.main ? 'off' : 'on'])) }, w.main ? 'Kapat' : 'Aç')
+				])
+			]) : '',
+			reg ? h('div', { 'class': 'ka-row' }, [h('div', {}, ['WARP bağlantı yolu', w.main ? h('div', { 'class': 'ka-sub' }, 'Ana çıkış açıkken doğrudan hat kullanılır.') : '']), via]) : '',
 			reg && mq ? h('div', { 'class': 'ka-row' }, [h('div', {}, 'WARP bağlantı türü'), net]) : '',
 			reg && mq ? h('div', { 'class': 'ka-row' }, [
 				h('div', {}, ['WARP adresi', h('div', { 'class': 'ka-sub' }, 'IP ya da IP:port. Boş bırakırsan otomatik.')]),
@@ -395,7 +402,7 @@ return view.extend({
 		btns.push(h('button', { 'class': 'btn cbi-button' + (on ? '' : ' cbi-button-action'), 'click': ui.createHandlerFn(this, () => this.app(['snibypass', on ? 'off' : 'on'])) }, on ? 'Kapat' : 'Aç'));
 		dom.content(this.elSni, [
 			h('h3', {}, 'SNI Bypass'),
-			h('div', { 'class': 'ka-sub' }, 'Zapret (nfqws) ile DPI/SNI atlatma katmanı: yalnızca Direkt giden TLS/HTTP bağlantılarının ilk paketleri yanıltılır; VPN tüneline ve Parçala uygulamalarına dokunulmaz. Operatörün alan adına (SNI) göre engellediği sitelere doğrudan erişim içindir.'),
+			h('div', { 'class': 'ka-sub' }, 'Zapret (nfqws) ile DPI/SNI atlatma katmanı: yalnızca Direkt giden TLS/HTTP bağlantılarının ilk paketleri yanıltılır; VPN tüneline ve Parçala uygulamalarına dokunulmaz. Operatörün alan adına (SNI) göre engellediği sitelere doğrudan erişim içindir. WARP ana çıkışken WARP\'ın Cloudflare TLS bağlantısı da (mihomo, TCP 443) korunur.'),
 			h('div', { 'class': 'ka-row' }, [
 				h('div', {}, [h('b', {}, 'Durum'), h('span', { 'class': cls }, txt), note ? h('div', { 'class': 'ka-sub' }, note) : '']),
 				h('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap' }, btns)

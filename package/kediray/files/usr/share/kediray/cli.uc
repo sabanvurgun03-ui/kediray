@@ -68,6 +68,9 @@ if (CMD == 'status') {
 	let sel = m.node || 'auto', sn = null;
 	for (let n in ns) if (n.sec == sel) sn = n;
 	let p = pings();
+	// WARP ana çıkış (VPN sunucusuz): kayıtlı + açık WARP ve Xray/mihomo çekirdeği
+	let mcore = m.core || 'xray';
+	let wm = m.warp_main == '1' && mcore != 'sing-box' && (mcore == 'mihomo' ? (m.warp_mq == '1' && m.warp_mq_key) : (m.warp == '1' && m.warp_key));
 	out({
 		enabled: m.enabled == '1',
 		running: getenv('KR_RUNNING') == '1',
@@ -82,10 +85,12 @@ if (CMD == 'status') {
 		auto: !sn && sel != 'none',
 		disconnected: sel == 'none',
 		selected: sn ? { sec: sn.sec, name: sn.name } : null,
+		warp_main: !!wm,
 		active: (an && sel != 'none') ? { sec: an.sec, name: an.name, tag: an.tag, address: an.address, port: an.port, sni: an.sni,
 			// alan adı ile bağlanılıyorsa bir kez çözülen IP (Ayarlar > "IP ile bağlan")
 			ip: resolved(an.address), protocol: an.protocol, network: an.network,
-			ping: p[an.sec]?.ms, rtt: p[an.sec]?.rtt, warm: p[an.sec]?.warm } : null,
+			ping: p[an.sec]?.ms, rtt: p[an.sec]?.rtt, warm: p[an.sec]?.warm }
+			: (wm ? { sec: 'warp', name: 'Cloudflare WARP', tag: 'warp', protocol: mcore == 'mihomo' ? 'MASQUE' : 'WireGuard', network: '', ping: null, rtt: null, warm: null } : null),
 		nodes: length(ns),
 		failsafe: m.failsafe || 'killswitch',
 		// tünel DNS'i yanıt vermediği için geçici olarak operatör DNS'ine düşüldü mü

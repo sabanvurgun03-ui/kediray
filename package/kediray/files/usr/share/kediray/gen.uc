@@ -358,9 +358,12 @@ const APPS = map(filter(of('app'), a => a.enabled != '0'), a => (DIRECT_DEAD && 
 // TLS parçalama (SNI engeli aşma): 'frag' yönlü uygulamalar direkt çıkar ama TLS el sıkışması küçük parçalara bölünür.
 const FRAG_ON = length(filter(APPS, a => a.route == 'frag')) > 0;
 const WARP_ON = on(opt('warp'), false) && opt('warp_key', '') != '' && opt('warp_pub', '') != '' && opt('warp_v4', '') != '';
+// WARP ana çıkış (main.warp_main=1): VPN sunucusu kullanılmaz, Direkt hariç her şey WARP'tan çıkar (sunucu listesi boş olabilir).
+const WARP_MAIN = on(opt('warp_main'), false) && WARP_ON;
 // mihomo'da WARP: MASQUE (mihomo 'type: masque'). WireGuard hesabından ayrıdır (`kediray warp register` mihomo etkinken alır).
 // SNI yazılmaz: mihomo Cloudflare'in kendi adını kullanır. h3 = UDP 443 (düşük gecikme), h2 = TCP 443 (UDP kesilen hat).
 const MQ_ON = on(opt('warp_mq'), false) && opt('warp_mq_key', '') != '' && opt('warp_mq_pub', '') != '' && opt('warp_mq_v4', '') != '';
+const MQ_MAIN = on(opt('warp_main'), false) && MQ_ON;
 const RULES = map(filter(of('rule'), r => r.enabled != '0'), r => (DIRECT_DEAD && r.target == 'direct') ? { ...r, target: 'proxy' } : r);
 // Bildirim (FCM/APNs) direkt istisnası: direkt çıkış yokken kapalı (yoksa bildirimler hiç gelmez)
 const PUSH_FIX = on(opt('push_fix'), false) && !DIRECT_RAW_DEAD;
@@ -406,7 +409,8 @@ const DNS_ON = (DNS_MODE != 'off' || DNS_PART);
 function tgt(t) {
 	if (t == 'warp' && WARP_ON) return { outboundTag: 'warp' };
 	if (t == 'frag') return { outboundTag: 'direct-frag' };
-	if (t == 'proxy' || t == 'vpn' || t == 'warp') return { balancerTag: 'proxy' };
+	// ana çıkış WARP: proxy/vpn/warp hepsi WARP
+	if (t == 'proxy' || t == 'vpn' || t == 'warp') return WARP_MAIN ? { outboundTag: 'warp' } : { balancerTag: 'proxy' };
 	if (t == 'block') return { outboundTag: 'block' };
 	return { outboundTag: 'direct' };
 }
@@ -424,7 +428,7 @@ function add_match(R, m, t) {
 }
 
 function xray() {
-	if (!length(NODES))
+	if (!length(NODES) && !WARP_MAIN)
 		die('hiç sunucu yok; önce link, JSON veya abonelik ekleyin', 2);
 
 	let tp_port = num(opt('tproxy_port'), 12345), dns_port = num(opt('dns_port'), 15353);
@@ -493,18 +497,20 @@ function xray() {
 		streamSettings: { sockopt: { mark: MARK_CORE } } });
 	if (WARP_ON) {
 		let res = map(split(opt('warp_reserved', '0,0,0'), ','), x => int(x));
-		let via = (opt('warp_via', 'vpn') == 'vpn');
-		let vtag = (SEL ? SEL._tag : NODES[0]._tag);
+		// Ana çıkış WARP'ta sunucu üzerinden gidilmez: yol her zaman doğrudan hat. Uç nokta sayısal IP olur (DNS döngüsü olmasın).
+		let via = !WARP_MAIN && (opt('warp_via', 'vpn') == 'vpn');
+		let vtag = via ? (SEL ? SEL._tag : (length(NODES) ? NODES[0]._tag : null)) : null;
+		let ep = getenv('KR_WARP_ENDPOINT') || opt('warp_endpoint', 'engage.cloudflareclient.com:2408');
 		push(outb, { tag: 'warp', protocol: 'wireguard',
 			settings: {
 				secretKey: opt('warp_key'),
 				address: filter([opt('warp_v4') + '/32', opt('warp_v6', '') != '' ? opt('warp_v6') + '/128' : null], x => x),
-				peers: [{ publicKey: opt('warp_pub'), allowedIPs: ['0.0.0.0/0', '::/0'], endpoint: opt('warp_endpoint', 'engage.cloudflareclient.com:2408') }],
+				peers: [{ publicKey: opt('warp_pub'), allowedIPs: ['0.0.0.0/0', '::/0'], endpoint: ep }],
 				mtu: num(opt('warp_mtu'), 1280),
 				reserved: length(res) == 3 ? res : [0, 0, 0],
 				domainStrategy: 'ForceIPv4'
 			},
-			streamSettings: { sockopt: via ? { dialerProxy: vtag } : { mark: MARK_CORE } } });
+			streamSettings: { sockopt: (via && vtag) ? { dialerProxy: vtag } : { mark: MARK_CORE } } });
 	}
 
 	// --- Yönlendirme kuralları (ilk eşleşen kazanır) ---
@@ -527,7 +533,8 @@ function xray() {
 	if (DNS_ON) {
 		if (length(dns_direct_ips))
 			push(R, { ruleTag: 'dns-local', inboundTag: ['dns-internal'], ip: uniq(dns_direct_ips), outboundTag: 'direct' });
-		push(R, { inboundTag: ['dns-internal'], balancerTag: 'proxy' });
+		// Ana çıkış WARP: tünel DNS'i de WARP'tan çıkar (sunucu balancer'ı kullanılmaz)
+		push(R, WARP_MAIN ? { inboundTag: ['dns-internal'], outboundTag: 'warp' } : { inboundTag: ['dns-internal'], balancerTag: 'proxy' });
 	}
 
 	// Tarayıcının kendi DoH'u: engelle -> tarayıcı anında sistem DNS'ine düşer (50 sn'lik askıda kalma biter).
@@ -584,7 +591,7 @@ function xray() {
 	if (MODE == 'list' || DNS_MODE == 'fast') { push(servers, direct); if (length(direct2)) push(servers, direct2); push(servers, remote); }
 	else { push(servers, remote); push(servers, direct); if (length(direct2)) push(servers, direct2); }
 
-	let fb = SEL ? SEL._tag : NODES[0]._tag;
+	let fb = SEL ? SEL._tag : (length(NODES) ? NODES[0]._tag : null);
 	// connIdle 4 saat: telefonun bildirim bağlantısı saatlerce veri taşımadan açık durur
 	let pol = { connIdle: num(opt('conn_idle'), 14400) };
 	// Hız ayarı: bağlantı başına tampon (KB). Küçük tampon yüksek hızda akışı boğar ve hız testinin yükselmesini geciktirir.
@@ -621,7 +628,10 @@ function xray() {
 		},
 		routing: {
 			domainStrategy: 'AsIs',
-			balancers: [{ tag: 'proxy', selector: DISC ? ['__yok__'] : ['node-'], strategy: { type: 'leastPing' }, fallbackTag: DISC ? 'direct' : fb }],
+			balancers: [{ tag: 'proxy',
+				selector: (WARP_MAIN || DISC || !length(NODES)) ? ['__yok__'] : ['node-'],
+				strategy: { type: 'leastPing' },
+				fallbackTag: WARP_MAIN ? 'warp' : ((DISC || !length(NODES)) ? 'direct' : fb) }],
 			rules: R
 		}
 	};
@@ -1174,6 +1184,7 @@ function dash_secret() { return opt('dash_secret', '') || getenv('KR_DASH_SECRET
 function dash_on() { return (on(opt('dashboard'), false) || getenv('KR_DASH_FORCE') == '1') && length(dash_secret()) > 0; }
 
 function singbox() {
+	if (on(opt('warp_main'), false)) cwarn('WARP ana çıkış sing-box ile desteklenmiyor; sunucu listesi kullanılıyor');
 	if (!length(NODES))
 		die('hiç sunucu yok; önce link, JSON veya abonelik ekleyin', 2);
 	let SN = sb_nodes();
@@ -1381,8 +1392,9 @@ function mh_warp() {
 		mtu: num(opt('warp_mtu'), 1280), udp: true, 'handshake-timeout': 7 };
 	if (on(opt('ipv6'), false) && opt('warp_mq_v6', '') != '') p.ipv6 = opt('warp_mq_v6') + '/128';
 	if (h2) p.network = 'h2';
-	// Hattın direkt çıkışı yoksa WARP'a ancak VPN sunucusunun içinden ulaşılır
-	if (opt('warp_mq_via', 'direct') == 'vpn' || DIRECT_DEAD) p['dialer-proxy'] = 'proxy';
+	// Hattın direkt çıkışı yoksa WARP'a ancak VPN sunucusunun içinden ulaşılır.
+	// Ana çıkış WARP'ta (MQ_MAIN) sunucu yoktur/ kullanılmaz: yol her zaman doğrudan hat.
+	if (!MQ_MAIN && (opt('warp_mq_via', 'direct') == 'vpn' || DIRECT_DEAD)) p['dialer-proxy'] = 'proxy';
 	return p;
 }
 function mh_match(m, t) {
@@ -1481,16 +1493,16 @@ function mih_out(cfg) {
 }
 
 function mihomo() {
-	if (!length(NODES))
-		die('hiç sunucu yok; önce link, JSON veya abonelik ekleyin', 2);
 	let MN = mh_nodes();
-	if (!length(MN))
+	if (!length(MN) && !MQ_MAIN) {
+		if (!length(NODES)) die('hiç sunucu yok; önce link, JSON veya abonelik ekleyin', 2);
 		die('bu çekirdekle çalışabilecek sunucu yok (mihomo: xhttp ve TCP HTTP başlığı desteklenmez)', 2);
+	}
 	let tp_port = num(opt('tproxy_port'), 12345), dns_port = num(opt('dns_port'), 15353);
 	let socks_port = num(opt('socks_port'), 10808), api_port = num(opt('api_port'), 10085);
 	let ok = {};
 	for (let x in MN) ok[x.n._tag] = 1;
-	let fb = (SEL && ok[SEL._tag]) ? SEL._tag : MN[0].n._tag;
+	let fb = (SEL && ok[SEL._tag]) ? SEL._tag : (length(MN) ? MN[0].n._tag : null);
 
 	// Sunucular her kipte KediRay'deki adlarıyla yazılır (dashboard'da "node-002" yerine okunur ad görünür). Ad: benzersiz,
 	// ayrılmış sözcüklerden kaçınır, tırnak ve ters bölü içermez (API gövdesine olduğu gibi konur). KediRay sunucu seçimini
@@ -1512,9 +1524,15 @@ function mihomo() {
 		fs.writefile(getenv('KR_RUN') + '/mh.names', join('\n', nl) + '\n');
 	}
 
-	// Sunucu listesi: seçilen en başta (select grubu ilk elemanı varsayılan yapar)
-	let names = [pname(fb)];
-	for (let x in MN) if (x.n._tag != fb) push(names, pname(x.n._tag));
+	// Sunucu listesi: seçilen en başta (select grubu ilk elemanı varsayılan yapar).
+	// Ana çıkış WARP (MQ_MAIN): grup başında 'warp' olur; sunucu yoksa grup yalnız WARP'tan oluşur.
+	let names = [];
+	if (MQ_MAIN) push(names, 'warp');
+	if (length(MN)) {
+		let f = (fb && PN[fb]) ? fb : MN[0].n._tag;
+		push(names, pname(f));
+		for (let x in MN) if (x.n._tag != f) push(names, pname(x.n._tag));
+	} else if (!MQ_MAIN) push(names, pname(fb));
 	let proxies = map(MN, x => { x.p.name = pname(x.n._tag); return x.p; });
 	push(proxies, { name: 'dns-out', type: 'dns' });
 	if (MQ_ON) push(proxies, mh_warp());
@@ -1607,7 +1625,7 @@ function mihomo() {
 			sniff: { TLS: { ports: [443, 8443] }, HTTP: { ports: [80, 8080] }, QUIC: { ports: [443] } } },
 		listeners: lis,
 		proxies: proxies,
-		'proxy-groups': [DISC ? { name: 'proxy', type: 'select', proxies: ['DIRECT'] } : { name: 'proxy', type: 'select', proxies: names }],
+		'proxy-groups': [(!MQ_MAIN && DISC) ? { name: 'proxy', type: 'select', proxies: ['DIRECT'] } : { name: 'proxy', type: 'select', proxies: names }],
 		rules: R
 	};
 	if (dash_on()) { cfg['external-controller'] = '0.0.0.0:' + api_port; cfg.secret = dash_secret(); cfg['external-ui'] = 'ui'; }

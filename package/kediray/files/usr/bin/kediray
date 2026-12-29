@@ -1707,7 +1707,7 @@ cmd_gen() {
 	export KR_LAN_IFS="$(lan_ifs)"
 	if [ "$(engine)" = mihomo ] && geo_ok; then export KR_GEO=1; else export KR_GEO=0; fi
 	export KR_CAPTURE="$cap" KR_MARK_CORE="$MARK_CORE" KR_MARK_TP="$MARK_TP" KR_MARK_TUN="$MARK_TUN" \
-		KR_TUN="$TUN_DEV" KR_TUN_ADDR="$TUN_ADDR"
+		KR_TUN="$TUN_DEV" KR_TUN_ADDR="$TUN_ADDR" KR_WARP_ENDPOINT="$(warp_ep_numeric)"
 	if cap_insecure; then export KR_CAP_INSECURE=1; else export KR_CAP_INSECURE=0; fi
 	if [ "$(direct_state)" = dead ]; then export KR_DIRECT_DEAD=1; else export KR_DIRECT_DEAD=0; fi
 	ucode "$SHARE/gen.uc" nodes > "$RUN/nodes.tsv" 2>/dev/null
@@ -2076,10 +2076,16 @@ sni_down() {
 	return 0
 }
 sni_rules() { # $RUN/sni.nft üret (POSTNAT şeması: fw4 srcnat'tan sonra, gerçek WAN kaynak IP'siyle)
-	local wd el x
+	local wd el x wip="" wport="" wrule=""
 	wd=$(wan_dev)
 	[ -n "$wd" ] || return 1
 	printf '%s\n' "$wd" > "$RUN/sni.iface"
+	# WARP ana çıkış + mihomo MASQUE (TCP): WARP'ın Cloudflare TLS el sıkışması da (SNI) çekirdek işaretli olsa bile
+	# SNI Bypass'tan geçsin; operatör WARP'ı SNI'dan engelliyorsa fake/TTL/md5sig aşar. (Xray WireGuard UDP: SNI yok)
+	if [ "$(engine)" = mihomo ] && warp_main_eff; then
+		set -- $(warp_mq_addr); wip=$1; wport=$2
+		wrule="oifname \"$wd\" meta mark $MARK_CORE ip daddr $wip meta l4proto tcp th dport $wport ct original packets 1-6 meta mark set meta mark or 0x20000000 ct mark set ct mark or 0x40000000 queue num $SNI_QNUM bypass"
+	fi
 	el="0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4"
 	for x in $(cat "$RUN/server_ips" 2>/dev/null | tr ' ' '\n' | awk 'NF && !seen[$0]++'); do
 		case "$x" in 10.*|127.*|169.254.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|192.168.*|0.*|100.6[4-9].*|100.[7-9][0-9].*|100.1[01][0-9].*|100.12[0-7].*) continue ;; esac
@@ -2110,6 +2116,7 @@ sni_rules() { # $RUN/sni.nft üret (POSTNAT şeması: fw4 srcnat'tan sonra, ger�
 		echo '	}'
 		echo '	chain postnat {'
 		echo "		oifname \"$wd\" meta mark != $MARK_CORE meta mark != $MARK_TP meta mark != $MARK_TUN ip daddr != @exempt4 meta l4proto tcp th dport { 80, 443 } ct original packets 1-6 meta mark set meta mark or 0x20000000 ct mark set ct mark or 0x40000000 queue num $SNI_QNUM bypass"
+		[ -n "$wip" ] && echo "		$wrule"
 		echo '	}'
 		echo '}'
 	} > "$RUN/sni.nft"
@@ -2558,7 +2565,7 @@ takeover_ok() { # KediRay gerçekten çalışıyor ve internet var mı
 cmd_takeover() { # [servisler]  diğer VPN'i durdur, KediRay'e geç; başarısızsa geri al
 	local svcs="${*:-$(conflicts)}" s
 	[ -s "$RUN/nodes.tsv" ] || ucode "$SHARE/gen.uc" nodes > "$RUN/nodes.tsv" 2>/dev/null
-	[ -s "$RUN/nodes.tsv" ] || { echo "Önce en az bir sunucu ekle (panel: Link / JSON ekle)" >&2; return 1; }
+	[ -s "$RUN/nodes.tsv" ] || warp_main_eff || { echo "Önce en az bir sunucu ekle (panel: Link / JSON ekle)" >&2; return 1; }
 	echo "Geçiş: ${svcs:-(başka VPN yok)} -> KediRay"
 	for s in $svcs; do
 		/etc/init.d/"$s" stop >/dev/null 2>&1
@@ -3799,6 +3806,24 @@ band_tick() { # watchdog içinden: seçilen saatte günde bir kez tara
 # mihomo 'type: masque' ile bağlanır. Kayıt iki adım (kaynak: Diniboy1123/usque, api/cloudflare.go): cihaz aç, sonra ECDSA P-256
 # anahtarını yaz. Ayrı cihazdır; Xray'in WireGuard hesabı (main.warp_*) bozulmaz.
 warp_px() { [ "$(engine)" = mihomo ] && echo warp_mq || echo warp; }   # etkin çekirdeğin WARP ayar öneki
+# WARP ana çıkış etkin mi: warp_main=1 + kayıtlı/açık WARP + WARP destekleyen çekirdek (Xray/mihomo; sing-box değil)
+warp_main_eff() {
+	local px
+	[ "$(uget main.warp_main)" = 1 ] || return 1
+	[ "$(engine)" = sing-box ] && return 1
+	px=$(warp_px)
+	[ "$(uget "main.$px")" = 1 ] && [ -n "$(uget "main.${px}_key")" ]
+}
+# Xray WireGuard uç noktası sayısal IP:port olsun (WARP ana çıkışta DNS döngüsüne girilmesin)
+warp_ep_numeric() {
+	local ep host port ip d
+	ep=$(uget main.warp_endpoint); [ -n "$ep" ] || ep="engage.cloudflareclient.com:2408"
+	host=${ep%:*}; port=${ep##*:}; [ "$host" = "$port" ] && port=2408
+	case "$host" in ''|*[!0-9.]*) ;; *) echo "$host:$port"; return 0 ;; esac
+	d=$(wan_dns 2>/dev/null | awk '{print $1}'); [ -n "$d" ] || d=$(uget main.dns_bootstrap || echo 1.1.1.1)
+	ip=$(run_to 4 nslookup "$host" "$d" 2>/dev/null | awk '/^Name:/ { f = 1 } f && /^Address/ { for (i = 2; i <= NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) { print $i; exit } }')
+	if [ -n "$ip" ]; then echo "$ip:$port"; else echo "162.159.192.1:$port"; fi
+}
 warp_mq_api() { # <POST|PATCH> <yol> <gövde> [belirteç]  — önce direkt, olmazsa yerel SOCKS (VPN) üzerinden
 	local m="$1" u="https://api.cloudflareclient.com/v0a4471/$2" b="$3" a="" r sp
 	[ -n "$4" ] && a="Authorization: Bearer $4"
@@ -3873,7 +3898,8 @@ cmd_warp_test() { # [--json]  bağlanılan şehir (colo), WARP ve direkt gecikme
 	p=$(uget main.test_base); [ -n "$p" ] || p=21000
 	net=$(uget main.warp_mq_net); [ -n "$net" ] || net=h3
 	via=$(uget main.warp_mq_via); [ -n "$via" ] || via=direct
-	if [ "$(direct_state)" = dead ] && direct_auto; then via=vpn; fi
+	[ "$(uget main.warp_main)" = 1 ] && via=direct   # ana çıkış WARP: yol her zaman doğrudan hat
+	if [ "$(direct_state)" = dead ] && direct_auto && [ "$via" != direct ]; then via=vpn; fi
 	addr=$(warp_mq_addr)
 	tr=$(curl -s -m 9 --noproxy '' -x "socks5h://127.0.0.1:$p" https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null)
 	w=$(echo "$tr" | sed -n 's/^warp=//p'); colo=$(echo "$tr" | sed -n 's/^colo=//p' | tr -cd 'A-Z'); loc=$(echo "$tr" | sed -n 's/^loc=//p' | tr -cd 'A-Z0-9')
@@ -3951,7 +3977,7 @@ cmd_warp() { # register | on | off | via vpn|direct | net h3|h2 | test [--json] 
 				let res = [];
 				let b = b64dec(c.client_id ?? "");
 				if (b) for (let k = 0; k < 3; k++) push(res, ord(b, k) ?? 0);
-				print(join("\n", [p.public_key, i.v4, i.v6 ?? "", join(",", length(res) == 3 ? res : [0, 0, 0]), p.endpoint?.host ?? ""]), "\n");
+				print(join("\n", [p.public_key, i.v4, i.v6 ?? "", join(",", length(res) == 3 ? res : [0, 0, 0]), p.endpoint?.v4 ?? p.endpoint?.host ?? ""]), "\n");
 			' > "$RUN/warp.reg" 2>/dev/null || { echo "WARP yanıtı çözülemedi" >&2; return 1; }
 			uci set "$CONF.main.warp_key=$priv"
 			uci set "$CONF.main.warp_pub=$(sed -n 1p "$RUN/warp.reg")"
@@ -3965,9 +3991,28 @@ cmd_warp() { # register | on | off | via vpn|direct | net h3|h2 | test [--json] 
 			echo "WARP hesabı oluşturuldu ve açıldı. VPN Ayırma'da bir uygulamayı 'WARP' yap."
 			apply_changes
 			return 0 ;;
+		main)
+			case "$2" in on|off) ;; *) echo "kullanım: kediray warp main on|off" >&2; return 1 ;; esac
+			[ "$(engine)" = sing-box ] && { echo "WARP ana çıkış sing-box ile çalışmaz; Xray ya da mihomo seç" >&2; return 1; }
+			if [ "$2" = on ]; then
+				[ -n "$(uget "main.${px}_key")" ] || { echo "önce WARP hesabı oluştur: kediray warp register" >&2; return 1; }
+				[ "$(uget "main.$px")" = 1 ] || { echo "önce WARP'ı aç: kediray warp on" >&2; return 1; }
+				uci set "$CONF.main.warp_main=1"
+				x="WARP ana çıkış: açık (VPN sunucusu kullanılmaz; Direkt hariç her şey WARP'tan çıkar)"
+				[ "$(engine)" = mihomo ] && [ "$(uget main.warp_mq_net)" != h2 ] && x="$x · İpucu: SNI Bypass'ın WARP bağlantısını koruması için bağlantı türü TCP 443 (h2) olmalı"
+			else
+				uci -q delete "$CONF.main.warp_main"; x="WARP ana çıkış: kapalı"
+			fi
+			uci commit "$CONF"; echo "$x"; apply_changes; return 0 ;;
 		on|off)
 			[ -n "$(uget "main.${px}_key")" ] || { echo "önce: kediray warp register" >&2; return 1; }
-			uci set "$CONF.main.$px=$([ "$1" = on ] && echo 1 || echo 0)"; uci commit "$CONF"
+			# Tek çıkış WARP iken (VPN sunucusu yok) WARP'ı kapatmak KediRay'i çalışamaz hale getirir
+			if [ "$1" = off ] && [ "$(uget main.warp_main)" = 1 ] && ! uci show "$CONF" 2>/dev/null | grep -q '=node$'; then
+				echo "WARP şu an tek çıkış (VPN sunucusu yok); kapatmak için önce sunucu ekle ya da KediRay'i durdur" >&2; return 1
+			fi
+			uci set "$CONF.main.$px=$([ "$1" = on ] && echo 1 || echo 0)"
+			[ "$1" = off ] && uci -q delete "$CONF.main.warp_main"   # WARP kapanınca ana çıkış da kapanır
+			uci commit "$CONF"
 			echo "WARP: $1"; apply_changes; return 0 ;;
 		via)
 			case "$2" in vpn|direct) ;; *) echo "kullanım: kediray warp via vpn|direct" >&2; return 1 ;; esac
@@ -3975,20 +4020,24 @@ cmd_warp() { # register | on | off | via vpn|direct | net h3|h2 | test [--json] 
 			echo "WARP yolu: $2"; apply_changes; return 0 ;;
 		forget)
 			for x in "" _key _pub _v4 _v6 _reserved _via _net _ep _addr; do uci -q delete "$CONF.main.$px$x"; done
+			uci -q delete "$CONF.main.warp_main"
 			uci commit "$CONF"; echo "WARP hesabı silindi"; apply_changes; return 0 ;;
 		status|"")
-			local reg=0 en=0 via net
+			local reg=0 en=0 via net main=0 canmain=1
 			[ -n "$(uget "main.${px}_key")" ] && reg=1
 			[ "$(uget "main.$px")" = 1 ] && en=1
+			[ "$(engine)" = sing-box ] && canmain=0
+			[ "$(uget main.warp_main)" = 1 ] && [ $reg = 1 ] && [ $en = 1 ] && [ $canmain = 1 ] && main=1
 			via=$(uget "main.${px}_via"); [ -n "$via" ] || { [ "$px" = warp_mq ] && via=direct || via=vpn; }
+			[ $main = 1 ] && via=direct   # ana çıkışta yol her zaman doğrudan hat
 			net=wg; [ "$px" = warp_mq ] && { net=$(uget main.warp_mq_net); [ -n "$net" ] || net=h3; }
 			if [ "$2" = --json ] || [ "$1" = "--json" ]; then
-				printf '{"registered":%s,"enabled":%s,"via":"%s","net":"%s","addr":"%s","addr_def":"%s"}\n' "$([ $reg = 1 ] && echo true || echo false)" "$([ $en = 1 ] && echo true || echo false)" "$via" "$net" "$(uget main.warp_mq_addr)" "$([ "$net" = h2 ] && echo 162.159.198.2 || { uget main.warp_mq_ep || echo 162.159.198.1; }):443"
+				printf '{"registered":%s,"enabled":%s,"via":"%s","net":"%s","addr":"%s","addr_def":"%s","main":%s,"can_main":%s}\n' "$([ $reg = 1 ] && echo true || echo false)" "$([ $en = 1 ] && echo true || echo false)" "$via" "$net" "$(uget main.warp_mq_addr)" "$([ "$net" = h2 ] && echo 162.159.198.2 || { uget main.warp_mq_ep || echo 162.159.198.1; }):443" "$([ $main = 1 ] && echo true || echo false)" "$([ $canmain = 1 ] && echo true || echo false)"
 			else
-				echo "WARP: $([ $reg = 1 ] && echo kayıtlı || echo kayıtsız), $([ $en = 1 ] && echo açık || echo kapalı), yol: $via"
+				echo "WARP: $([ $reg = 1 ] && echo kayıtlı || echo kayıtsız), $([ $en = 1 ] && echo açık || echo kapalı), yol: $via$([ $main = 1 ] && echo ' · ana çıkış (VPN sunucusuz)')"
 			fi
 			return 0 ;;
-		*) echo "kullanım: kediray warp register|on|off|via vpn|direct|net h3|h2|addr <ip[:port]>|auto|test|status|forget" >&2; return 1 ;;
+		*) echo "kullanım: kediray warp register|on|off|main on|off|via vpn|direct|net h3|h2|addr <ip[:port]>|auto|test|status|forget" >&2; return 1 ;;
 	esac
 }
 
@@ -4748,6 +4797,7 @@ KediRay - OpenWrt Xray VPN yöneticisi
   kediray log               Son kayıtlar
   kediray autodirect on|off          Direkt çıkış yokken "direkt" seçilenleri otomatik VPN'e çevir (on) ya da seçime hep uy (off)
   kediray warp register|on|off|test  Cloudflare WARP hesabı ve testi (bağlanılan şehir, ping); via direct|vpn, net h3|h2, addr <ip[:port]>|auto (mihomo)
+  kediray warp main on|off            WARP ana çıkış: VPN sunucusu kullanılmaz, Direkt hariç her şey WARP'tan çıkar
   kediray snibypass on|off|status [--json]|install   SNI Bypass (Zapret nfqws): Direkt giden TLS/HTTP'de DPI/SNI atlatma (varsayılan açık)
   kediray engines                    VPN motorları ve durumları (JSON)
   kediray engine <ad> start|stop     Motoru başlat/durdur (aynı anda yalnızca biri çalışır)
