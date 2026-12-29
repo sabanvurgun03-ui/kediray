@@ -3883,9 +3883,13 @@ warp_mq_register() {
 	uci set "$CONF.main.warp_mq=1"
 	[ -n "$(uget main.warp_mq_via)" ] || uci set "$CONF.main.warp_mq_via=direct"
 	[ -n "$(uget main.warp_mq_net)" ] || uci set "$CONF.main.warp_mq_net=h3"
+	# WARP açılınca VPN sunucusu kapanır, bağlantı WARP üzerinden gider
+	uci set "$CONF.main.warp_main=1"
+	uci set "$CONF.main.enabled=1"
+	/etc/init.d/kediray enable >/dev/null 2>&1
 	uci commit "$CONF"
-	echo "WARP hesabı oluşturuldu ve açıldı. VPN Ayırma'da bir uygulamayı 'WARP' yap."
-	apply_changes
+	echo "WARP hesabı oluşturuldu ve açıldı: bağlantı artık WARP üzerinden gidiyor (VPN sunucusu kullanılmaz)."
+	warp_after_apply
 }
 warp_mq_addr() { # → kullanılan "ip port"
 	local a; a=$(uget main.warp_mq_addr)
@@ -3957,6 +3961,16 @@ cmd_warp_test() { # [--json]  bağlanılan şehir (colo), WARP ve direkt gecikme
 	echo "WARP çalışıyor: şehir $colo$([ "$colo" = IST ] && echo ' (İstanbul)'), gecikme ${ms:-?} ms, direkt hat ${dms:-?} ms ($net, yol: $via)"
 }
 
+warp_enable_service() { # WARP'ı ana çıkış yaparken KediRay açık olsun (çekirdek WARP istemcisi olarak çalışır)
+	uci set "$CONF.main.enabled=1"
+	/etc/init.d/kediray enable >/dev/null 2>&1
+}
+warp_after_apply() { # WARP ayarı değişti: yapılandırmayı uygula + SNI katmanını tazele (WARP ana çıkışta MASQUE TLS kuralı)
+	local rc=0
+	apply_changes || rc=$?
+	if [ -f "$RUN/fw" ] && running; then sni_up >/dev/null 2>&1 || true; fi
+	return $rc
+}
 # --- WARP ping optimizasyonu (X28 rehberi): uç nokta seçimi ve MASQUE SNI ---
 WARP_EP_CAND="162.159.199.4 162.159.199.2 162.159.198.2 162.159.198.1"
 warp_ep_rtt() { # <ip> [port] -> TCP bağlantı süresi ms (WAN hattından, proxy'siz); ulaşılamazsa boş
@@ -3991,8 +4005,8 @@ cmd_warp_best() { # [--json]  TCP 443 gecikmesi en düşük WARP (mihomo MASQUE)
 		echo "En iyi WARP adresi: $best:443 (TCP $bms ms)"
 		[ "$net" != h2 ] && echo "Not: bağlantı türü şu an UDP (h3); bu adres TCP 443 (h2) için ölçüldü. WARP bağlantı türünü TCP 443 (h2) yap."
 	fi
-	apply_changes
-	return 0
+	warp_after_apply
+	return $?
 }
 
 cmd_warp() { # register | on | off | main on|off | via vpn|direct | net h3|h2 | addr <ip[:port]>|auto | sni <ad|auto|off> | best | test | status | forget
@@ -4010,12 +4024,12 @@ cmd_warp() { # register | on | off | main on|off | via vpn|direct | net h3|h2 | 
 					[ ${#2} -le 253 ] || { echo "SNI çok uzun" >&2; return 1; }
 					uci set "$CONF.main.warp_mq_sni=$(echo "$2" | tr 'A-Z' 'a-z')"; x=$(uget main.warp_mq_sni) ;;
 			esac
-			uci commit "$CONF"; echo "WARP SNI: $x"; apply_changes; return 0 ;;
+			uci commit "$CONF"; echo "WARP SNI: $x"; warp_after_apply; return $? ;;
 		net)
 			[ "$px" = warp_mq ] || { echo "bağlantı türü yalnız mihomo'da seçilir" >&2; return 1; }
 			case "$2" in h3|h2) ;; *) echo "kullanım: kediray warp net h3|h2" >&2; return 1 ;; esac
 			uci set "$CONF.main.warp_mq_net=$2"; uci commit "$CONF"
-			echo "WARP bağlantı türü: $2"; apply_changes; return 0 ;;
+			echo "WARP bağlantı türü: $2"; warp_after_apply; return $? ;;
 		addr)
 			[ "$px" = warp_mq ] || { echo "WARP adresi yalnız mihomo'da seçilir" >&2; return 1; }
 			case "$2" in
@@ -4023,7 +4037,7 @@ cmd_warp() { # register | on | off | main on|off | via vpn|direct | net h3|h2 | 
 				*) warp_addr_ok "$2" || { echo "adres IP ya da IP:port olmalı, örn. 162.159.198.2:443" >&2; return 1; }
 					uci set "$CONF.main.warp_mq_addr=$2"; x=$2 ;;
 			esac
-			uci commit "$CONF"; echo "WARP adresi: $x"; apply_changes; return 0 ;;
+			uci commit "$CONF"; echo "WARP adresi: $x"; warp_after_apply; return $? ;;
 		register)
 			[ "$px" = warp_mq ] && { warp_mq_register; return $?; }
 			bin=$(corebin 2>/dev/null); [ -x "$bin" ] || { echo "Xray çekirdeği bulunamadı" >&2; return 1; }
@@ -4059,11 +4073,14 @@ cmd_warp() { # register | on | off | main on|off | via vpn|direct | net h3|h2 | 
 			uci set "$CONF.main.warp_reserved=$(sed -n 4p "$RUN/warp.reg")"
 			uci set "$CONF.main.warp=1"
 			[ -n "$(uget main.warp_via)" ] || uci set "$CONF.main.warp_via=vpn"
+			# WARP açılınca VPN sunucusu kapanır, bağlantı WARP üzerinden gider
+			uci set "$CONF.main.warp_main=1"
+			warp_enable_service
 			rm -f "$RUN/warp.reg"
 			uci commit "$CONF"
-			echo "WARP hesabı oluşturuldu ve açıldı. VPN Ayırma'da bir uygulamayı 'WARP' yap."
-			apply_changes
-			return 0 ;;
+			echo "WARP hesabı oluşturuldu ve açıldı: bağlantı artık WARP üzerinden gidiyor (VPN sunucusu kullanılmaz)."
+			warp_after_apply
+			return $? ;;
 		main)
 			case "$2" in on|off) ;; *) echo "kullanım: kediray warp main on|off" >&2; return 1 ;; esac
 			[ "$(engine)" = sing-box ] && { echo "WARP ana çıkış sing-box ile çalışmaz; Xray ya da mihomo seç" >&2; return 1; }
@@ -4071,31 +4088,42 @@ cmd_warp() { # register | on | off | main on|off | via vpn|direct | net h3|h2 | 
 				[ -n "$(uget "main.${px}_key")" ] || { echo "önce WARP hesabı oluştur: kediray warp register" >&2; return 1; }
 				[ "$(uget "main.$px")" = 1 ] || { echo "önce WARP'ı aç: kediray warp on" >&2; return 1; }
 				uci set "$CONF.main.warp_main=1"
+				warp_enable_service
 				x="WARP ana çıkış: açık (VPN sunucusu kullanılmaz; Direkt hariç her şey WARP'tan çıkar)"
 				[ "$(engine)" = mihomo ] && [ "$(uget main.warp_mq_net)" != h2 ] && x="$x · İpucu: SNI override ve SNI Bypass koruması için bağlantı türü TCP 443 (h2) olmalı"
 				[ "$(engine)" = xray ] && x="$x · Not: Xray WARP WireGuard (UDP 2408) kullanır; SNI override/SNI Bypass koruması mihomo (MASQUE TCP 443/h2) içindir"
 			else
 				uci -q delete "$CONF.main.warp_main"; x="WARP ana çıkış: kapalı"
 			fi
-			uci commit "$CONF"; echo "$x"; apply_changes; return 0 ;;
+			uci commit "$CONF"; echo "$x"; warp_after_apply; return $? ;;
 		on|off)
 			[ -n "$(uget "main.${px}_key")" ] || { echo "önce: kediray warp register" >&2; return 1; }
 			# Tek çıkış WARP iken (VPN sunucusu yok) WARP'ı kapatmak KediRay'i çalışamaz hale getirir
 			if [ "$1" = off ] && [ "$(uget main.warp_main)" = 1 ] && ! uci show "$CONF" 2>/dev/null | grep -q '=node$'; then
 				echo "WARP şu an tek çıkış (VPN sunucusu yok); kapatmak için önce sunucu ekle ya da KediRay'i durdur" >&2; return 1
 			fi
-			uci set "$CONF.main.$px=$([ "$1" = on ] && echo 1 || echo 0)"
-			[ "$1" = off ] && uci -q delete "$CONF.main.warp_main"   # WARP kapanınca ana çıkış da kapanır
+			if [ "$1" = on ]; then
+				# WARP açılınca VPN sunucusu kapanır, bağlantının tamamı (Direkt hariç) WARP'tan gider
+				uci set "$CONF.main.$px=1"
+				uci set "$CONF.main.warp_main=1"
+				warp_enable_service
+				x="WARP açıldı: bağlantı WARP üzerinden gidiyor (VPN sunucusu kullanılmaz)"
+				[ "$(engine)" = mihomo ] && [ "$(uget main.warp_mq_net)" != h2 ] && x="$x · İpucu: SNI override/SNI Bypass için bağlantı türü TCP 443 (h2) olmalı"
+			else
+				if [ "$(uget main.warp_main)" = 1 ]; then x="WARP kapatıldı: bağlantı VPN sunucusuna döndü"; else x="WARP kapatıldı"; fi
+				uci set "$CONF.main.$px=0"
+				uci -q delete "$CONF.main.warp_main"   # WARP kapanınca VPN sunucusuna dönülür
+			fi
 			uci commit "$CONF"
-			echo "WARP: $1"; apply_changes; return 0 ;;
+			echo "$x"; warp_after_apply; return $? ;;
 		via)
 			case "$2" in vpn|direct) ;; *) echo "kullanım: kediray warp via vpn|direct" >&2; return 1 ;; esac
 			uci set "$CONF.main.${px}_via=$2"; uci commit "$CONF"
-			echo "WARP yolu: $2"; apply_changes; return 0 ;;
+			echo "WARP yolu: $2"; warp_after_apply; return $? ;;
 		forget)
 			for x in "" _key _pub _v4 _v6 _reserved _via _net _ep _addr; do uci -q delete "$CONF.main.$px$x"; done
 			uci -q delete "$CONF.main.warp_main"
-			uci commit "$CONF"; echo "WARP hesabı silindi"; apply_changes; return 0 ;;
+			uci commit "$CONF"; echo "WARP hesabı silindi"; warp_after_apply; return $? ;;
 		status|"")
 			local reg=0 en=0 via net main=0 canmain=1 sni=""
 			[ -n "$(uget "main.${px}_key")" ] && reg=1

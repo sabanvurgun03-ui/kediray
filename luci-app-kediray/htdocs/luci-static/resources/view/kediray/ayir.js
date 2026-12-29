@@ -318,7 +318,7 @@ return view.extend({
 		const saveSni = v => { sni.blur(); this.warpSni = null; return this.warpSet(['warp', 'sni', v || 'auto']); };
 		dom.content(this.elWarp, [
 			h('h3', {}, 'Cloudflare WARP'),
-			h('div', { 'class': 'ka-sub' }, 'Seçtiğin uygulamaların çıkışı Cloudflare WARP olur: site seni VPN sunucusunun değil Cloudflare\'in IP\'si olarak görür. Her uygulamanın yanındaki "WARP" düğmesiyle seçilir.'),
+			h('div', { 'class': 'ka-sub' }, 'Seçtiğin uygulamaların çıkışı Cloudflare WARP olur: site seni VPN sunucusunun değil Cloudflare\'in IP\'si olarak görür. Her uygulamanın yanındaki "WARP" düğmesiyle seçilir. WARP\'ı Aç\'ınca VPN sunucusu kapanır ve bağlantının tamamı (Direkt hariç) WARP\'tan gider.'),
 			h('div', { 'class': 'ka-row' }, [
 				h('div', {}, [h('b', {}, 'Durum'), h('span', { 'class': 'ka-tag' + (reg && w.enabled ? ' ka-on' : '') }, !reg ? 'Hesap yok' : (w.enabled ? 'Açık' : 'Kapalı'))]),
 				h('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap' }, !reg
@@ -328,7 +328,7 @@ return view.extend({
 						h('button', { 'class': 'btn cbi-button cbi-button-negative', 'click': ui.createHandlerFn(this, () => this.warpSet(['warp', 'forget'])) }, 'Hesabı sil')])
 			]),
 			reg && w.enabled && w.can_main ? h('div', { 'class': 'ka-row' }, [
-				h('div', {}, [h('b', {}, 'Ana çıkış (VPN sunucusuz)'), h('div', { 'class': 'ka-sub' }, 'Açıkken VPN sunucusu kullanılmaz; Direkt seçili olanlar dışındaki her şey WARP üzerinden çıkar. WARP bağlantısı SNI\'dan engelleniyorsa "WARP bağlantı türü"nü TCP 443 (h2) yapıp SNI Bypass\'ı açık bırak.')]),
+				h('div', {}, [h('b', {}, 'Ana çıkış (VPN sunucusuz)'), h('div', { 'class': 'ka-sub' }, 'WARP açıkken bağlantının tamamı (Direkt seçili olanlar hariç) WARP üzerinden çıkar; VPN sunucusu kullanılmaz. Kapatırsan bağlantı VPN sunucusuna döner. WARP bağlantısı SNI\'dan engelleniyorsa bağlantı türünü TCP 443 (h2) yap.')]),
 				h('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap' }, [
 					h('button', { 'class': 'btn cbi-button' + (w.main ? '' : ' cbi-button-action'), 'click': ui.createHandlerFn(this, () => this.warpSet(['warp', 'main', w.main ? 'off' : 'on'])) }, w.main ? 'Kapat' : 'Aç')
 				])
