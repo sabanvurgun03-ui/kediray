@@ -312,6 +312,10 @@ return view.extend({
 			'style': 'flex:1 1 150px;min-width:0;width:auto;max-width:100%;box-sizing:border-box', 'input': ev => { this.warpAddr = ev.target.value; } });
 		addr.value = this.warpAddr != null ? this.warpAddr : (w.addr || '');
 		const saveAddr = v => { addr.blur(); this.warpAddr = null; return this.warpSet(['warp', 'addr', v || 'auto']); };
+		const sni = h('input', { 'type': 'text', 'class': 'cbi-input-text', 'placeholder': w.sni_def || 'cdn.openai.com', 'spellcheck': 'false', 'autocomplete': 'off',
+			'style': 'flex:1 1 150px;min-width:0;width:auto;max-width:100%;box-sizing:border-box', 'input': ev => { this.warpSni = ev.target.value; } });
+		sni.value = this.warpSni != null ? this.warpSni : (w.sni || '');
+		const saveSni = v => { sni.blur(); this.warpSni = null; return this.warpSet(['warp', 'sni', v || 'auto']); };
 		dom.content(this.elWarp, [
 			h('h3', {}, 'Cloudflare WARP'),
 			h('div', { 'class': 'ka-sub' }, 'Seçtiğin uygulamaların çıkışı Cloudflare WARP olur: site seni VPN sunucusunun değil Cloudflare\'in IP\'si olarak görür. Her uygulamanın yanındaki "WARP" düğmesiyle seçilir.'),
@@ -335,7 +339,14 @@ return view.extend({
 				h('div', {}, ['WARP adresi', h('div', { 'class': 'ka-sub' }, 'IP ya da IP:port. Boş bırakırsan otomatik.')]),
 				h('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;flex:1 1 200px;min-width:0;max-width:min(460px,100%)' }, [addr,
 					h('button', { 'class': 'btn cbi-button cbi-button-action', 'click': ui.createHandlerFn(this, () => saveAddr(addr.value.trim())) }, 'Kaydet'),
-					w.addr ? h('button', { 'class': 'btn cbi-button', 'click': ui.createHandlerFn(this, () => saveAddr('')) }, 'Otomatik') : ''])
+					w.addr ? h('button', { 'class': 'btn cbi-button', 'click': ui.createHandlerFn(this, () => saveAddr('')) }, 'Otomatik') : '',
+					h('button', { 'class': 'btn cbi-button', 'title': 'Cloudflare WARP uç noktalarına TCP 443 gecikmesini ölçer, en düşüğünü adres olarak kaydeder (X28 ping rehberi).', 'click': ui.createHandlerFn(this, () => this.warpBest()) }, 'En iyi adresi bul')])
+			]) : '',
+			reg && mq ? h('div', { 'class': 'ka-row' }, [
+				h('div', {}, ['WARP SNI (MASQUE)', h('div', { 'class': 'ka-sub' }, 'Cloudflare TLS el sıkışmasındaki ad. Varsayılan cdn.openai.com (operatör DPI whitelist\'i; X28 rehberi). "www.vodafone.com.tr" kullanma, bağlantıyı keser. Boş bırakıp Kaydet: varsayılana döner.')]),
+				h('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;flex:1 1 200px;min-width:0;max-width:min(460px,100%)' }, [sni,
+					h('button', { 'class': 'btn cbi-button cbi-button-action', 'click': ui.createHandlerFn(this, () => saveSni(sni.value.trim())) }, 'Kaydet'),
+					w.sni && w.sni !== w.sni_def ? h('button', { 'class': 'btn cbi-button', 'click': ui.createHandlerFn(this, () => saveSni('')) }, 'Varsayılan') : ''])
 			]) : '',
 			reg && mq && w.enabled && this.warpRes ? this.warpResult(this.warpRes) : ''
 		]);
@@ -349,6 +360,19 @@ return view.extend({
 			this.warpRes = (r && r.net) ? r : { ok: false };
 			this.renderWarp(this.warp);
 		});
+	},
+
+	// WARP uç noktalarına TCP 443 gecikmesini ölçtür, en iyisini adres olarak kaydet (X28 ping rehberi)
+	warpBest() {
+		ui.showModal('WARP adresleri ölçülüyor…', [h('p', {}, 'Cloudflare WARP uç noktalarına TCP 443 gecikmesi ölçülüyor; birkaç saniye sürer.')]);
+		return runJson(['warp', 'best', '--json']).then(r => {
+			ui.hideModal();
+			if (!r || !r.best) { ui.addNotification(null, h('p', {}, 'Uygun WARP adresi bulunamadı'), 'error'); return this.refresh(); }
+			const msg = 'En iyi WARP adresi: ' + r.best + ' (' + r.ms + ' ms)' + (r.net && r.net !== 'h2' ? ' · Not: WARP bağlantı türünü TCP 443 (h2) yap.' : '');
+			ui.addNotification(null, h('p', {}, msg), 'info');
+			this.warpAddr = null; this.warpRes = null;
+			return this.refresh();
+		}).catch(() => { ui.hideModal(); ui.addNotification(null, h('p', {}, 'Ölçüm başarısız'), 'error'); });
 	},
 
 	warpResult(r) {

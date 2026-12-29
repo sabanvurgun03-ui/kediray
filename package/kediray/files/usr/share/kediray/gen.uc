@@ -1392,6 +1392,11 @@ function mh_warp() {
 		mtu: num(opt('warp_mtu'), 1280), udp: true, 'handshake-timeout': 7 };
 	if (on(opt('ipv6'), false) && opt('warp_mq_v6', '') != '') p.ipv6 = opt('warp_mq_v6') + '/128';
 	if (h2) p.network = 'h2';
+	// SNI override (X28 rehberi): operatör DPI whitelist'i için varsayılan cdn.openai.com.
+	// 'off' ya da 'auto' yazılırsa Cloudflare'in kendi adı (consumer-masque.cloudflareclient.com) kullanılır.
+	// Sertifika yine Cloudflare WARP uç noktası anahtarına sabitlenir (mihomo public-key doğrulaması).
+	let sni = opt('warp_mq_sni', 'cdn.openai.com');
+	if (sni != 'off' && sni != 'auto' && sni != '') p.sni = sni;
 	// Hattın direkt çıkışı yoksa WARP'a ancak VPN sunucusunun içinden ulaşılır.
 	// Ana çıkış WARP'ta (MQ_MAIN) sunucu yoktur/ kullanılmaz: yol her zaman doğrudan hat.
 	if (!MQ_MAIN && (opt('warp_mq_via', 'direct') == 'vpn' || DIRECT_DEAD)) p['dialer-proxy'] = 'proxy';
