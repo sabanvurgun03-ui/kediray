@@ -308,7 +308,7 @@ return view.extend({
 		const net = h('select', { 'change': ui.createHandlerFn(this, ev => this.warpSet(['warp', 'net', ev.target.value])) }, [
 			h('option', { 'value': 'h3' }, 'UDP 443 (düşük ping)'), h('option', { 'value': 'h2' }, 'TCP 443 (UDP kesilen hatta)')]);
 		net.value = w.net;
-		const addr = h('input', { 'type': 'text', 'class': 'cbi-input-text', 'placeholder': w.addr_def || '162.159.198.2:443', 'spellcheck': 'false', 'autocomplete': 'off',
+		const addr = h('input', { 'type': 'text', 'class': 'cbi-input-text', 'placeholder': w.addr_def || '162.159.199.4:443', 'spellcheck': 'false', 'autocomplete': 'off',
 			'style': 'flex:1 1 150px;min-width:0;width:auto;max-width:100%;box-sizing:border-box', 'input': ev => { this.warpAddr = ev.target.value; } });
 		addr.value = this.warpAddr != null ? this.warpAddr : (w.addr || '');
 		const saveAddr = v => { addr.blur(); this.warpAddr = null; return this.warpSet(['warp', 'addr', v || 'auto']); };

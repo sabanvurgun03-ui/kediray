@@ -3998,13 +3998,12 @@ cmd_warp_best() { # [--json]  TCP 443 gecikmesi en düşük WARP (mihomo MASQUE)
 	done
 	rm -rf "$tmp"
 	[ -n "$best" ] || { echo "Hiçbir WARP uç noktasına TCP 443 ile ulaşılamadı (hat/internet?)." >&2; return 1; }
-	uci set "$CONF.main.warp_mq_addr=$best:443"; uci commit "$CONF"
-	net=$(uget main.warp_mq_net); [ -n "$net" ] || net=h3
+	# Ölçüm TCP 443 ile yapıldı: bağlantı türünü de TCP 443 (h2) yap (X28 rehberi: UDP bloklu hatta TCP 443 + SNI)
+	uci set "$CONF.main.warp_mq_addr=$best:443"; uci set "$CONF.main.warp_mq_net=h2"; uci commit "$CONF"
 	if [ "$1" = --json ]; then
-		printf '{"ok":true,"best":"%s","ms":%s,"net":"%s"}\n' "$best" "$bms" "$net"
+		printf '{"ok":true,"best":"%s","ms":%s,"net":"h2"}\n' "$best" "$bms"
 	else
-		echo "En iyi WARP adresi: $best:443 (TCP $bms ms)"
-		[ "$net" != h2 ] && echo "Not: bağlantı türü şu an UDP (h3); bu adres TCP 443 (h2) için ölçüldü. WARP bağlantı türünü TCP 443 (h2) yap."
+		echo "En iyi WARP adresi: $best:443 (TCP $bms ms) · bağlantı türü TCP 443 (h2) yapıldı"
 	fi
 	warp_after_apply
 	return $?
@@ -4137,7 +4136,7 @@ cmd_warp() { # register | on | off | main on|off | via vpn|direct | net h3|h2 | 
 			# Etkin SNI (yalnız mihomo MASQUE): boş = cdn.openai.com (X28 rehberi), off/auto = Cloudflare'in kendi adı
 			if [ "$px" = warp_mq ]; then sni=$(uget main.warp_mq_sni); case "$sni" in off|auto) sni="" ;; "") sni=cdn.openai.com ;; esac; fi
 			if [ "$2" = --json ] || [ "$1" = "--json" ]; then
-				printf '{"registered":%s,"enabled":%s,"via":"%s","net":"%s","addr":"%s","addr_def":"%s","main":%s,"can_main":%s,"sni":"%s","sni_def":"cdn.openai.com"}\n' "$([ $reg = 1 ] && echo true || echo false)" "$([ $en = 1 ] && echo true || echo false)" "$via" "$net" "$(uget main.warp_mq_addr)" "$([ "$net" = h2 ] && echo 162.159.198.2 || { uget main.warp_mq_ep || echo 162.159.198.1; }):443" "$([ $main = 1 ] && echo true || echo false)" "$([ $canmain = 1 ] && echo true || echo false)" "${sni:-off}"
+				printf '{"registered":%s,"enabled":%s,"via":"%s","net":"%s","addr":"%s","addr_def":"%s","main":%s,"can_main":%s,"sni":"%s","sni_def":"cdn.openai.com"}\n' "$([ $reg = 1 ] && echo true || echo false)" "$([ $en = 1 ] && echo true || echo false)" "$via" "$net" "$(uget main.warp_mq_addr)" "$([ "$net" = h2 ] && echo 162.159.199.4 || { uget main.warp_mq_ep || echo 162.159.198.1; }):443" "$([ $main = 1 ] && echo true || echo false)" "$([ $canmain = 1 ] && echo true || echo false)" "${sni:-off}"
 			else
 				echo "WARP: $([ $reg = 1 ] && echo kayıtlı || echo kayıtsız), $([ $en = 1 ] && echo açık || echo kapalı), yol: $via$([ $main = 1 ] && echo ' · ana çıkış (VPN sunucusuz)')"
 			fi

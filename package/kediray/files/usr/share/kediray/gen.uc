@@ -1387,9 +1387,11 @@ function mh_tgt(t) {
 }
 function mh_warp() {
 	let h2 = (opt('warp_mq_net', 'h3') == 'h2');
-	// Elle yazılan adres (kediray warp addr) varsa o kullanılır; sunucu yine Cloudflare anahtarıyla doğrulanır
+	// Elle yazılan adres (kediray warp addr) varsa o kullanılır; sunucu yine Cloudflare anahtarıyla doğrulanır.
+	// h2 varsayılanı 162.159.199.4: X28 WARP ping rehberinde Vodafone TR'de en düşük gecikmeli uç nokta
+	// (eski varsayılan 162.159.198.2'ye göre ~10 ms daha iyi; 199.4 > 199.2 > 198.x).
 	let ma = match(opt('warp_mq_addr', ''), /^([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)(:([0-9]+))?$/);
-	let p = { name: 'warp', type: 'masque', server: ma ? ma[1] : (h2 ? '162.159.198.2' : opt('warp_mq_ep', '162.159.198.1')), port: ma && ma[3] ? int(ma[3]) : 443,
+	let p = { name: 'warp', type: 'masque', server: ma ? ma[1] : (h2 ? '162.159.199.4' : opt('warp_mq_ep', '162.159.198.1')), port: ma && ma[3] ? int(ma[3]) : 443,
 		'private-key': opt('warp_mq_key'), 'public-key': opt('warp_mq_pub'), ip: opt('warp_mq_v4') + '/32',
 		mtu: num(opt('warp_mtu'), 1280), udp: true, 'handshake-timeout': 7 };
 	if (on(opt('ipv6'), false) && opt('warp_mq_v6', '') != '') p.ipv6 = opt('warp_mq_v6') + '/128';
