@@ -235,7 +235,9 @@ return view.extend({
 	fill(engines, apps, warp) {
 		this.warp = warp || {};
 		this.renderEngines(engines || []);
-		this.renderWarp(this.warp);
+		// Adres kutusuna yazılırken 6 sn'lik yenileme kutuyu silmesin
+		const ae = document.activeElement;
+		if (!(ae && ae.tagName === 'INPUT' && this.elWarp.contains(ae))) this.renderWarp(this.warp);
 		this.renderApps(apps || []);
 	},
 
@@ -302,6 +304,10 @@ return view.extend({
 		const net = h('select', { 'change': ui.createHandlerFn(this, ev => this.warpSet(['warp', 'net', ev.target.value])) }, [
 			h('option', { 'value': 'h3' }, 'UDP 443 (düşük ping)'), h('option', { 'value': 'h2' }, 'TCP 443 (UDP kesilen hatta)')]);
 		net.value = w.net;
+		const addr = h('input', { 'type': 'text', 'class': 'cbi-input-text', 'placeholder': w.addr_def || '162.159.198.2:443', 'spellcheck': 'false', 'autocomplete': 'off',
+			'style': 'flex:1 1 150px;min-width:0;width:auto;max-width:100%;box-sizing:border-box', 'input': ev => { this.warpAddr = ev.target.value; } });
+		addr.value = this.warpAddr != null ? this.warpAddr : (w.addr || '');
+		const saveAddr = v => { addr.blur(); this.warpAddr = null; return this.warpSet(['warp', 'addr', v || 'auto']); };
 		dom.content(this.elWarp, [
 			h('h3', {}, 'Cloudflare WARP'),
 			h('div', { 'class': 'ka-sub' }, 'Seçtiğin uygulamaların çıkışı Cloudflare WARP olur: site seni VPN sunucusunun değil Cloudflare\'in IP\'si olarak görür. Her uygulamanın yanındaki "WARP" düğmesiyle seçilir.'),
@@ -315,6 +321,12 @@ return view.extend({
 			]),
 			reg ? h('div', { 'class': 'ka-row' }, [h('div', {}, 'WARP bağlantı yolu'), via]) : '',
 			reg && mq ? h('div', { 'class': 'ka-row' }, [h('div', {}, 'WARP bağlantı türü'), net]) : '',
+			reg && mq ? h('div', { 'class': 'ka-row' }, [
+				h('div', {}, ['WARP adresi', h('div', { 'class': 'ka-sub' }, 'IP ya da IP:port. Boş bırakırsan otomatik.')]),
+				h('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;flex:1 1 200px;min-width:0;max-width:min(460px,100%)' }, [addr,
+					h('button', { 'class': 'btn cbi-button cbi-button-action', 'click': ui.createHandlerFn(this, () => saveAddr(addr.value.trim())) }, 'Kaydet'),
+					w.addr ? h('button', { 'class': 'btn cbi-button', 'click': ui.createHandlerFn(this, () => saveAddr('')) }, 'Otomatik') : ''])
+			]) : '',
 			reg && mq && w.enabled && this.warpRes ? this.warpResult(this.warpRes) : ''
 		]);
 	},
@@ -330,8 +342,12 @@ return view.extend({
 	},
 
 	warpResult(r) {
-		if (!r.ok) return h('div', { 'class': 'ka-row' }, [h('div', { 'style': 'color:#d23f3f' }, [h('b', {}, 'WARP bağlanamadı'),
-			h('div', { 'class': 'ka-sub' }, 'Bağlantı türünü TCP 443 yapıp yeniden dene. Hattın VPN\'siz interneti yoksa doğrudan WARP çalışmaz.')])]);
+		if (!r.ok) return h('div', { 'class': 'ka-row' }, [h('div', {}, [h('b', { 'style': 'color:#d23f3f' }, 'WARP bağlanamadı'),
+			h('div', { 'class': 'ka-sub' }, r.why === 'noinet' ? 'Hattın VPN\'siz interneti yok. Doğrudan WARP bu hatta çalışmaz.'
+				: r.why === 'blocked' ? 'İnternet var ama bu WARP adresine hattan ulaşılamıyor. Başka bir adres ya da port dene.'
+				: r.why === 'tunnel' ? 'Tünel kurulamadı. Bağlantı türünü ya da adresi değiştirip yeniden dene.'
+				: 'Test sonucu alınamadı. KediRay\'in çalıştığından emin olup yeniden dene.'),
+			r.addr ? h('div', { 'class': 'ka-sub', 'style': 'overflow-wrap:anywhere' }, r.addr + (r.err ? ' · ' + r.err : '')) : ''])]);
 		const diff = r.ms != null && r.direct_ms != null ? r.ms - r.direct_ms : null;
 		return h('div', { 'class': 'ka-row' }, [
 			h('div', {}, [

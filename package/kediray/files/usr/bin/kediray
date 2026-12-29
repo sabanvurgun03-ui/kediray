@@ -3594,17 +3594,35 @@ warp_mq_register() {
 	echo "WARP hesabı oluşturuldu ve açıldı. VPN Ayırma'da bir uygulamayı 'WARP' yap."
 	apply_changes
 }
-warp_delay() { # <proxy adı> → ms (çekirdeğin ölçümü, unified-delay: tek gidiş-dönüş); ilk ölçüm tüneli kurar, en iyisi alınır
+warp_mq_addr() { # → kullanılan "ip port"
+	local a; a=$(uget main.warp_mq_addr)
+	if [ -z "$a" ]; then
+		if [ "$(uget main.warp_mq_net)" = h2 ]; then a=162.159.198.2; else a=$(uget main.warp_mq_ep); [ -n "$a" ] || a=162.159.198.1; fi
+	fi
+	case "$a" in *:*) echo "${a%%:*} ${a##*:}" ;; *) echo "$a 443" ;; esac
+}
+warp_addr_ok() { # <ip[:port]>
+	echo "$1" | awk '{ n = split($0, x, ":"); if (n > 2 || (n == 2 && (x[2] !~ /^[0-9]+$/ || x[2] < 1 || x[2] > 65535))) exit 1
+		if (split(x[1], o, ".") != 4) exit 1; for (i = 1; i <= 4; i++) if (o[i] !~ /^[0-9]+$/ || o[i] > 255) exit 1 }'
+}
+# LuCI bir komutu 20 sn bekler: testin tamamı bunun altında kalmalı (iz 9 + gecikme 4x2 ya da iz 9 + ulaşım 5)
+warp_delay() { # <proxy adı> → ms (çekirdeğin ölçümü, unified-delay: tek gidiş-dönüş); iki ölçümün iyisi
 	local i r best=""
-	for i in 1 2 3 4; do
-		r=$(curl -s -m 12 --noproxy '' -H "$(api_hdr)" "http://$(api_addr)/proxies/$1/delay?url=http%3A%2F%2Fcp.cloudflare.com%2Fgenerate_204&timeout=10000" 2>/dev/null | sed -n 's/.*"delay":\([0-9]*\).*/\1/p')
-		if [ -z "$r" ]; then [ $i = 1 ] && continue; break; fi
+	for i in 1 2; do
+		r=$(curl -s -m 2 --noproxy '' -H "$(api_hdr)" "http://$(api_addr)/proxies/$1/delay?url=http%3A%2F%2Fcp.cloudflare.com%2Fgenerate_204&timeout=1900" 2>/dev/null | sed -n 's/.*"delay":\([0-9]*\).*/\1/p')
+		[ -n "$r" ] || continue
 		{ [ -z "$best" ] || [ "$r" -lt "$best" ]; } && best=$r
 	done
 	echo "$best"
 }
-cmd_warp_test() { # [--json]  bağlanılan şehir (colo), WARP ve direkt gecikmesi
-	local tr colo="" loc="" w="" ms="" dms="" p net via
+warp_tcp_up() { # <ip> <port>  VPN'e girmeden, hattan TCP bağlantısı kuruluyor mu
+	local t d; d=$(wan_dev)
+	t=$(curl -sk -m 5 --noproxy '*' -o /dev/null -w '%{time_connect}' ${d:+--interface "$d"} "https://$1:$2/" 2>/dev/null)
+	case "$t" in ''|0|0.000|0.000000|0,000000) return 1 ;; esac
+	return 0
+}
+cmd_warp_test() { # [--json]  bağlanılan şehir (colo), WARP ve direkt gecikmesi; olmazsa neden
+	local tr colo="" loc="" w="" ms="" dms="" p net via addr why="" err="" t="$RUN/wt.$$"
 	[ "$(engine)" = mihomo ] && ! own_on || { echo "WARP testi yalnız mihomo'da (kendi yapılandırma modu kapalıyken) çalışır" >&2; return 1; }
 	[ "$(uget main.warp_mq)" = 1 ] && [ -n "$(uget main.warp_mq_key)" ] || { echo "WARP kapalı ya da hesap yok" >&2; return 1; }
 	core_ready || { echo "KediRay çalışmıyor; önce başlat" >&2; return 1; }
@@ -3612,14 +3630,36 @@ cmd_warp_test() { # [--json]  bağlanılan şehir (colo), WARP ve direkt gecikme
 	net=$(uget main.warp_mq_net); [ -n "$net" ] || net=h3
 	via=$(uget main.warp_mq_via); [ -n "$via" ] || via=direct
 	if [ "$(direct_state)" = dead ] && direct_auto; then via=vpn; fi
-	tr=$(curl -s -m 20 --noproxy '' -x "socks5h://127.0.0.1:$p" https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null)
+	addr=$(warp_mq_addr)
+	tr=$(curl -s -m 9 --noproxy '' -x "socks5h://127.0.0.1:$p" https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null)
 	w=$(echo "$tr" | sed -n 's/^warp=//p'); colo=$(echo "$tr" | sed -n 's/^colo=//p' | tr -cd 'A-Z'); loc=$(echo "$tr" | sed -n 's/^loc=//p' | tr -cd 'A-Z0-9')
-	case "$w" in on|plus) ms=$(warp_delay warp); dms=$(warp_delay DIRECT) ;; *) w="" ;; esac
+	case "$w" in
+		on|plus) ms=$(warp_delay warp); dms=$(warp_delay DIRECT) ;;
+		*)
+			w=""; why=tunnel
+			if [ "$via" = direct ]; then
+				rm -f "$t.a" "$t.b" "$t.c"
+				( warp_tcp_up 1.1.1.1 443 && : > "$t.a" ) & ( warp_tcp_up 8.8.8.8 443 && : > "$t.b" ) & ( warp_tcp_up ${addr} && : > "$t.c" ) &
+				wait
+				if [ -e "$t.c" ]; then why=tunnel; elif [ -e "$t.a" ] || [ -e "$t.b" ]; then why=blocked; else why=noinet; fi
+				rm -f "$t.a" "$t.b" "$t.c"
+			fi
+			err=$(logread 2>/dev/null | grep 'dial warp ' | tail -n 1 | sed 's/.* error: //; s/\\n.*//' | tr -d '"\\\r\n\t' | cut -c1-160) ;;
+	esac
 	if [ "$1" = --json ]; then
-		printf '{"ok":%s,"colo":"%s","loc":"%s","ms":%s,"direct_ms":%s,"net":"%s","via":"%s"}\n' "$([ -n "$w" ] && echo true || echo false)" "$colo" "$loc" "${ms:-null}" "${dms:-null}" "$net" "$via"
+		printf '{"ok":%s,"colo":"%s","loc":"%s","ms":%s,"direct_ms":%s,"net":"%s","via":"%s","addr":"%s","why":"%s","err":"%s"}\n' "$([ -n "$w" ] && echo true || echo false)" "$colo" "$loc" "${ms:-null}" "${dms:-null}" "$net" "$via" "${addr% *}:${addr#* }" "$why" "$err"
 		return 0
 	fi
-	[ -n "$w" ] || { echo "WARP bağlanamadı ($net, yol: $via)"; return 1; }
+	if [ -z "$w" ]; then
+		echo "WARP bağlanamadı ($net, ${addr% *}:${addr#* }, yol: $via)"
+		case "$why" in
+			noinet) echo "Neden: hattın VPN'siz interneti yok" ;;
+			blocked) echo "Neden: internet var ama bu WARP adresine hattan ulaşılamıyor" ;;
+			*) echo "Neden: tünel kurulamadı" ;;
+		esac
+		[ -n "$err" ] && echo "Çekirdek: $err"
+		return 1
+	fi
 	echo "WARP çalışıyor: şehir $colo$([ "$colo" = IST ] && echo ' (İstanbul)'), gecikme ${ms:-?} ms, direkt hat ${dms:-?} ms ($net, yol: $via)"
 }
 
@@ -3633,6 +3673,14 @@ cmd_warp() { # register | on | off | via vpn|direct | net h3|h2 | test [--json] 
 			case "$2" in h3|h2) ;; *) echo "kullanım: kediray warp net h3|h2" >&2; return 1 ;; esac
 			uci set "$CONF.main.warp_mq_net=$2"; uci commit "$CONF"
 			echo "WARP bağlantı türü: $2"; apply_changes; return 0 ;;
+		addr)
+			[ "$px" = warp_mq ] || { echo "WARP adresi yalnız mihomo'da seçilir" >&2; return 1; }
+			case "$2" in
+				auto|"") uci -q delete "$CONF.main.warp_mq_addr"; x=otomatik ;;
+				*) warp_addr_ok "$2" || { echo "adres IP ya da IP:port olmalı, örn. 162.159.198.2:443" >&2; return 1; }
+					uci set "$CONF.main.warp_mq_addr=$2"; x=$2 ;;
+			esac
+			uci commit "$CONF"; echo "WARP adresi: $x"; apply_changes; return 0 ;;
 		register)
 			[ "$px" = warp_mq ] && { warp_mq_register; return $?; }
 			bin=$(corebin 2>/dev/null); [ -x "$bin" ] || { echo "Xray çekirdeği bulunamadı" >&2; return 1; }
@@ -3682,7 +3730,7 @@ cmd_warp() { # register | on | off | via vpn|direct | net h3|h2 | test [--json] 
 			uci set "$CONF.main.${px}_via=$2"; uci commit "$CONF"
 			echo "WARP yolu: $2"; apply_changes; return 0 ;;
 		forget)
-			for x in "" _key _pub _v4 _v6 _reserved _via _net _ep; do uci -q delete "$CONF.main.$px$x"; done
+			for x in "" _key _pub _v4 _v6 _reserved _via _net _ep _addr; do uci -q delete "$CONF.main.$px$x"; done
 			uci commit "$CONF"; echo "WARP hesabı silindi"; apply_changes; return 0 ;;
 		status|"")
 			local reg=0 en=0 via net
@@ -3691,12 +3739,12 @@ cmd_warp() { # register | on | off | via vpn|direct | net h3|h2 | test [--json] 
 			via=$(uget "main.${px}_via"); [ -n "$via" ] || { [ "$px" = warp_mq ] && via=direct || via=vpn; }
 			net=wg; [ "$px" = warp_mq ] && { net=$(uget main.warp_mq_net); [ -n "$net" ] || net=h3; }
 			if [ "$2" = --json ] || [ "$1" = "--json" ]; then
-				printf '{"registered":%s,"enabled":%s,"via":"%s","net":"%s"}\n' "$([ $reg = 1 ] && echo true || echo false)" "$([ $en = 1 ] && echo true || echo false)" "$via" "$net"
+				printf '{"registered":%s,"enabled":%s,"via":"%s","net":"%s","addr":"%s","addr_def":"%s"}\n' "$([ $reg = 1 ] && echo true || echo false)" "$([ $en = 1 ] && echo true || echo false)" "$via" "$net" "$(uget main.warp_mq_addr)" "$([ "$net" = h2 ] && echo 162.159.198.2 || { uget main.warp_mq_ep || echo 162.159.198.1; }):443"
 			else
 				echo "WARP: $([ $reg = 1 ] && echo kayıtlı || echo kayıtsız), $([ $en = 1 ] && echo açık || echo kapalı), yol: $via"
 			fi
 			return 0 ;;
-		*) echo "kullanım: kediray warp register|on|off|via vpn|direct|net h3|h2|test|status|forget" >&2; return 1 ;;
+		*) echo "kullanım: kediray warp register|on|off|via vpn|direct|net h3|h2|addr <ip[:port]>|auto|test|status|forget" >&2; return 1 ;;
 	esac
 }
 
@@ -4451,7 +4499,7 @@ KediRay - OpenWrt Xray VPN yöneticisi
   kediray import-xwrt       xDivine-Ray sunucularını aktar
   kediray log               Son kayıtlar
   kediray autodirect on|off          Direkt çıkış yokken "direkt" seçilenleri otomatik VPN'e çevir (on) ya da seçime hep uy (off)
-  kediray warp register|on|off|test  Cloudflare WARP hesabı ve testi (bağlanılan şehir, ping); via direct|vpn, net h3|h2 (mihomo)
+  kediray warp register|on|off|test  Cloudflare WARP hesabı ve testi (bağlanılan şehir, ping); via direct|vpn, net h3|h2, addr <ip[:port]>|auto (mihomo)
   kediray engines                    VPN motorları ve durumları (JSON)
   kediray engine <ad> start|stop     Motoru başlat/durdur (aynı anda yalnızca biri çalışır)
   kediray core-own on|off            Kendi yapılandırma modu: seçilen çekirdek kendi YAML/JSON dosyasıyla çalışır

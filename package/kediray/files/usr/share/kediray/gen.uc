@@ -1374,9 +1374,11 @@ function mh_tgt(t) {
 }
 function mh_warp() {
 	let h2 = (opt('warp_mq_net', 'h3') == 'h2');
-	let p = { name: 'warp', type: 'masque', server: h2 ? '162.159.198.2' : opt('warp_mq_ep', '162.159.198.1'), port: 443,
+	// Elle yazılan adres (kediray warp addr) varsa o kullanılır; sunucu yine Cloudflare anahtarıyla doğrulanır
+	let ma = match(opt('warp_mq_addr', ''), /^([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)(:([0-9]+))?$/);
+	let p = { name: 'warp', type: 'masque', server: ma ? ma[1] : (h2 ? '162.159.198.2' : opt('warp_mq_ep', '162.159.198.1')), port: ma && ma[3] ? int(ma[3]) : 443,
 		'private-key': opt('warp_mq_key'), 'public-key': opt('warp_mq_pub'), ip: opt('warp_mq_v4') + '/32',
-		mtu: num(opt('warp_mtu'), 1280), udp: true, 'handshake-timeout': 10 };
+		mtu: num(opt('warp_mtu'), 1280), udp: true, 'handshake-timeout': 7 };
 	if (on(opt('ipv6'), false) && opt('warp_mq_v6', '') != '') p.ipv6 = opt('warp_mq_v6') + '/128';
 	if (h2) p.network = 'h2';
 	// Hattın direkt çıkışı yoksa WARP'a ancak VPN sunucusunun içinden ulaşılır
