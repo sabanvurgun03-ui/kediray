@@ -3973,37 +3973,66 @@ warp_after_apply() { # WARP ayarı değişti: yapılandırmayı uygula (SNI katm
 	apply_changes
 }
 # --- WARP ping optimizasyonu (X28 rehberi): uç nokta seçimi ve MASQUE SNI ---
-WARP_EP_CAND="162.159.199.4 162.159.199.2 162.159.198.2 162.159.198.1"
-warp_ep_rtt() { # <ip> [port] -> TCP bağlantı süresi ms (WAN hattından, proxy'siz); ulaşılamazsa boş
-	local d t
-	d=$(wan_dev)
-	# shellcheck disable=SC2086
-	t=$(curl -sk -m 3 --connect-timeout 2 --noproxy '*' ${d:+--interface "$d"} -o /dev/null -w '%{time_connect}' "https://$1:${2:-443}/" 2>/dev/null)
-	case "$t" in ''|0|0.000|0.000000|0,000000) return 1 ;; esac
-	awk -v x="$t" 'BEGIN { printf "%d\n", x * 1000 + 0.5 }'
-}
-cmd_warp_best() { # [--json]  TCP 443 gecikmesi en düşük WARP (mihomo MASQUE) uç noktasını seçip warp_mq_addr yapar
-	local d tmp ip ms cur best="" bms="" net
+# Aday uç noktalar; sırayla denenir. Türkiye çıkışı (colo IST/ADB/ESB ya da loc=TR) olanlar önceliklidir.
+WARP_EP_CAND="162.159.199.4 162.159.199.2 162.159.198.2 162.159.198.1 162.159.199.1 162.159.199.3"
+WARP_TR_COLOS="IST ADB ESB"
+cmd_warp_best() { # [--json]  Adayları geçici mihomo ile gerçek WARP tüneliyle dener; TR çıkışlı + en düşük gecikmeliyi seçer
+	local d bin basep apip pid i idx ip wp port cands cur trc ms colo loc wpst pids best="" bms="" btr=0 bcolo="" bloc=""
 	[ "$(engine)" = mihomo ] || { echo "WARP uç nokta seçimi yalnız mihomo (MASQUE) içindir; Xray WireGuard kendi uç noktasını kullanır" >&2; return 1; }
 	[ -n "$(uget main.warp_mq_key)" ] || { echo "önce WARP hesabı oluştur: kediray warp register" >&2; return 1; }
-	tmp="$RUN/wbest.$$"; mkdir -p "$tmp"
+	bin=$(core_find mihomo 2>/dev/null) || { echo "mihomo çekirdeği kurulu değil (Çekirdekler sayfası)" >&2; return 1; }
+	d="$RUN/wprobe.$$"; rm -rf "$d"; mkdir -p "$d/mh"; chmod 700 "$d"
+	basep=$((22000 + ($$ % 300) * 2)); apip=$((basep + 90))
+	cands="$WARP_EP_CAND"
 	cur=$(uget main.warp_mq_addr); cur=${cur%%:*}
-	case "$cur" in ''|*[!0-9.]*) ;; *) case " $WARP_EP_CAND " in *" $cur "*) ;; *) WARP_EP_CAND="$cur $WARP_EP_CAND" ;; esac ;; esac
-	for ip in $WARP_EP_CAND; do ( ms=$(warp_ep_rtt "$ip" 443); echo "${ms:--1}" > "$tmp/$ip" ) & done
-	wait
-	for ip in $WARP_EP_CAND; do
-		ms=$(cat "$tmp/$ip" 2>/dev/null); case "$ms" in ''|*[!0-9]*) continue ;; esac
-		[ "$ms" -gt 0 ] || continue
-		if [ -z "$bms" ] || [ "$ms" -lt "$bms" ]; then bms="$ms"; best="$ip"; fi
+	case "$cur" in ''|*[!0-9.]*) ;; *) case " $cands " in *" $cur "*) ;; *) cands="$cur $cands" ;; esac ;; esac
+	# Aday başına ayrı MASQUE proxy'si + SOCKS girişi olan geçici (TUN'suz, düşük kaynaklı) mihomo yapılandırması
+	KR_WARP_PROBE="$cands" KR_WARP_PROBE_BASE="$basep" KR_WARP_PROBE_API="$apip" ucode "$SHARE/gen.uc" warpprobe > "$d/probe.json" 2>"$d/err" || { cat "$d/err" >&2; rm -rf "$d"; return 1; }
+	"$bin" -d "$d/mh" -f "$d/probe.json" >"$d/mihomo.log" 2>&1 &
+	pid=$!
+	i=0; while ! port_open "$apip" && kill -0 "$pid" 2>/dev/null && [ $i -lt 30 ]; do i=$((i + 1)); sleep 0.2 2>/dev/null || sleep 1; done
+	if ! port_open "$apip"; then kill "$pid" 2>/dev/null; echo "Geçici mihomo başlatılamadı; WARP adayları ölçülemedi." >&2; tail -n 3 "$d/mihomo.log" >&2; rm -rf "$d"; return 1; fi
+	pids=""; idx=0
+	for ip in $cands; do
+		port=$((basep + idx)); wp="wp$idx"; idx=$((idx + 1))
+		(
+			# 1) tünelden cf trace: colo (Cloudflare noktası) ve loc (ülke)  — 1.1.1.1 IP'si DNS gerektirmez
+			trc=$(curl -s -m 7 --noproxy '' -x "socks5h://127.0.0.1:$port" https://1.1.1.1/cdn-cgi/trace 2>/dev/null)
+			colo=$(echo "$trc" | sed -n 's/^colo=//p' | tr -cd 'A-Z'); loc=$(echo "$trc" | sed -n 's/^loc=//p' | tr -cd 'A-Z0-9'); wpst=$(echo "$trc" | sed -n 's/^warp=//p' | tr -cd 'a-z')
+			# 2) çekirdeğin kendi gecikme ölçümü (unified-delay)
+			ms=$(curl -s -m 5 --noproxy '' "http://127.0.0.1:$apip/proxies/$wp/delay?url=http%3A%2F%2Fcp.cloudflare.com%2Fgenerate_204&timeout=3500" 2>/dev/null | sed -n 's/.*"delay":\([0-9]*\).*/\1/p')
+			echo "${ms:--1}|$colo|$loc|$wpst" > "$d/$ip"
+		) &
+		pids="$pids $!"
 	done
-	rm -rf "$tmp"
-	[ -n "$best" ] || { echo "Hiçbir WARP uç noktasına TCP 443 ile ulaşılamadı (hat/internet?)." >&2; return 1; }
-	# Ölçüm TCP 443 ile yapıldı: bağlantı türünü de TCP 443 (h2) yap (X28 rehberi: UDP bloklu hatta TCP 443 + SNI)
+	# yalnız ölçüm alt kabuklarını bekle (geçici mihomo'yu değil)
+	# shellcheck disable=SC2086
+	wait $pids
+	kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+	for ip in $cands; do
+		[ -s "$d/$ip" ] || continue
+		IFS='|' read -r ms colo loc wpst < "$d/$ip"
+		case "$ms" in ''|*[!0-9]*) continue ;; esac
+		[ "$ms" -gt 0 ] || continue
+		trc=0
+		case "$loc" in TR) trc=1 ;; esac
+		case " $WARP_TR_COLOS " in *" $colo "*) trc=1 ;; esac
+		if [ -z "$best" ] || { [ "$trc" = 1 ] && [ "$btr" = 0 ]; } || { [ "$trc" = "$btr" ] && [ "$ms" -lt "$bms" ]; }; then
+			best="$ip"; bms="$ms"; btr="$trc"; bcolo="$colo"; bloc="$loc"
+		fi
+	done
+	rm -rf "$d"
+	[ -n "$best" ] || { echo "Hiçbir adayda WARP tüneli kurulamadı (anahtar/SNI/hat?)." >&2; return 1; }
+	# Ölçüm TCP 443 (h2) ile yapıldı: bağlantı türünü de h2 yap
 	uci set "$CONF.main.warp_mq_addr=$best:443"; uci set "$CONF.main.warp_mq_net=h2"; uci commit "$CONF"
 	if [ "$1" = --json ]; then
-		printf '{"ok":true,"best":"%s","ms":%s,"net":"h2"}\n' "$best" "$bms"
+		printf '{"ok":true,"best":"%s","ms":%s,"colo":"%s","loc":"%s","tr":%s,"net":"h2"}\n' "$best" "$bms" "$bcolo" "$bloc" "$([ "$btr" = 1 ] && echo true || echo false)"
 	else
-		echo "En iyi WARP adresi: $best:443 (TCP $bms ms) · bağlantı türü TCP 443 (h2) yapıldı"
+		if [ "$btr" = 1 ]; then
+			echo "En iyi WARP adresi: $best:443 · ${bcolo:-?}$([ -n "$bloc" ] && echo " ($bloc)") · $bms ms · TCP 443 (h2) yapıldı"
+		else
+			echo "Türkiye çıkışlı aday bulunamadı; en düşük yabancı: $best:443 · ${bcolo:-?}$([ -n "$bloc" ] && echo " ($bloc)") · $bms ms · TCP 443 (h2) yapıldı"
+		fi
 	fi
 	warp_after_apply
 	return $?

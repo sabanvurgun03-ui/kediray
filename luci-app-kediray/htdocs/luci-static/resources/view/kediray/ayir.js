@@ -340,7 +340,7 @@ return view.extend({
 				h('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;flex:1 1 200px;min-width:0;max-width:min(460px,100%)' }, [addr,
 					h('button', { 'class': 'btn cbi-button cbi-button-action', 'click': ui.createHandlerFn(this, () => saveAddr(addr.value.trim())) }, 'Kaydet'),
 					w.addr ? h('button', { 'class': 'btn cbi-button', 'click': ui.createHandlerFn(this, () => saveAddr('')) }, 'Otomatik') : '',
-					h('button', { 'class': 'btn cbi-button', 'title': 'Cloudflare WARP uç noktalarına TCP 443 gecikmesini ölçer, en düşüğünü adres olarak kaydeder (X28 ping rehberi).', 'click': ui.createHandlerFn(this, () => this.warpBest()) }, 'En iyi adresi bul')])
+					h('button', { 'class': 'btn cbi-button', 'title': 'WARP adaylarını gerçek tünelle dener; Türkiye çıkışlı (IST/ADB) en düşük gecikmeli adresi seçer ve TCP 443 (h2) yapar.', 'click': ui.createHandlerFn(this, () => this.warpBest()) }, 'En iyi adresi bul')])
 			]) : '',
 			reg && mq ? h('div', { 'class': 'ka-row' }, [
 				h('div', {}, ['WARP SNI (MASQUE)', h('div', { 'class': 'ka-sub' }, 'Cloudflare TLS el sıkışmasındaki ad. Varsayılan cdn.openai.com (operatör DPI whitelist\'i; X28 rehberi). "www.vodafone.com.tr" kullanma, bağlantıyı keser. Boş bırakıp Kaydet: varsayılana döner.')]),
@@ -364,11 +364,11 @@ return view.extend({
 
 	// WARP uç noktalarına TCP 443 gecikmesini ölçtür, en iyisini adres olarak kaydet (X28 ping rehberi)
 	warpBest() {
-		ui.showModal('WARP adresleri ölçülüyor…', [h('p', {}, 'Cloudflare WARP uç noktalarına TCP 443 gecikmesi ölçülüyor; birkaç saniye sürer.')]);
+		ui.showModal('WARP adresleri ölçülüyor…', [h('p', {}, 'WARP adayları tünelle deneniyor (şehir ve gecikme); birkaç saniye sürer.')]);
 		return runJson(['warp', 'best', '--json']).then(r => {
 			ui.hideModal();
 			if (!r || !r.best) { ui.addNotification(null, h('p', {}, 'Uygun WARP adresi bulunamadı'), 'error'); return this.refresh(); }
-			const msg = 'En iyi WARP adresi: ' + r.best + ' (' + r.ms + ' ms)' + (r.net && r.net !== 'h2' ? ' · Not: WARP bağlantı türünü TCP 443 (h2) yap.' : '');
+			const msg = 'En iyi WARP adresi: ' + r.best + (r.colo ? ' · ' + r.colo : '') + ' (' + r.ms + ' ms)' + (r.tr === false ? ' · Türkiye çıkışı bulunamadı' : '');
 			ui.addNotification(null, h('p', {}, msg), 'info');
 			this.warpAddr = null; this.warpRes = null;
 			return this.refresh();

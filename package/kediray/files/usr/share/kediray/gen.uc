@@ -1672,6 +1672,34 @@ function mihomo() {
 	mih_out(cfg);
 }
 
+// WARP uç nokta yoklaması (kediray warp best): adayların her biri için ayrı MASQUE proxy'si + yerel SOCKS girişi.
+// Geçici mihomo örneğiyle gerçek tünel açılır; colo/loc (Türkiye çıkışı) ve gecikme ölçülür. KR_WARP_PROBE="ip ip ..."
+function warpprobe() {
+	let ips = L(getenv('KR_WARP_PROBE'));
+	if (!length(ips)) die('WARP probe: adres listesi boş (KR_WARP_PROBE)', 2);
+	let basep = num(getenv('KR_WARP_PROBE_BASE'), 22900);
+	let apip = num(getenv('KR_WARP_PROBE_API'), 22990);
+	let key = opt('warp_mq_key', ''), pub = opt('warp_mq_pub', ''), v4 = opt('warp_mq_v4', '');
+	if (key == '' || pub == '' || v4 == '') die('WARP probe: WARP hesabı yok', 2);
+	let sni = opt('warp_mq_sni', 'cdn.openai.com');
+	let proxies = [], lis = [];
+	for (let i = 0; i < length(ips); i++) {
+		let nm = 'wp' + i;
+		let p = { name: nm, type: 'masque', server: ips[i], port: 443, 'private-key': key, 'public-key': pub,
+			ip: v4 + '/32', mtu: num(opt('warp_mtu'), 1280), udp: true, 'handshake-timeout': 5, network: 'h2' };
+		if (on(opt('ipv6'), false) && opt('warp_mq_v6', '') != '') p.ipv6 = opt('warp_mq_v6') + '/128';
+		if (sni != 'off' && sni != 'auto' && sni != '') p.sni = sni;
+		push(proxies, p);
+		push(lis, { name: nm + '-in', type: 'socks', listen: '127.0.0.1', port: basep + i, udp: false, proxy: nm });
+	}
+	print(sprintf('%.J\n', {
+		'mixed-port': 0, 'allow-lan': false, 'bind-address': '127.0.0.1', mode: 'rule', 'log-level': 'silent',
+		ipv6: false, 'external-controller': '127.0.0.1:' + apip,
+		profile: { 'store-selected': false, 'store-fake-ip': false },
+		listeners: lis, proxies: proxies, rules: ['MATCH,DIRECT']
+	}));
+}
+
 function mihomo_test() {
 	let MN = mh_nodes();
 	if (!length(MN)) die('hiç geçerli sunucu yok', 2);
@@ -1689,6 +1717,7 @@ else if (WHAT == 'singbox' || WHAT == 'singbox-own') singbox();
 else if (WHAT == 'singbox-test') singbox_test();
 else if (WHAT == 'mihomo' || WHAT == 'mihomo-yaml') mihomo();
 else if (WHAT == 'mihomo-test') mihomo_test();
+else if (WHAT == 'warpprobe') warpprobe();
 else if (WHAT == 'nft') nft();
 else if (WHAT == 'dnsmasq') dnsmasq();
 else if (WHAT == 'hev') hev();
