@@ -207,37 +207,40 @@ krTheme();
 
 return view.extend({
 	load() {
-		return Promise.all([runJson(['engines']), runJson(['apps']), runJson(['warp', 'status', '--json'])]);
+		return Promise.all([runJson(['engines']), runJson(['apps']), runJson(['warp', 'status', '--json']), runJson(['snibypass', 'status', '--json'])]);
 	},
 
 	render(data) {
 		this.elEng = h('div', { 'class': 'ka-card' });
 		this.elApps = h('div', { 'class': 'ka-card' });
 		this.elWarp = h('div', { 'class': 'ka-card' });
+		this.elSni = h('div', { 'class': 'ka-card' });
 		const root = h('div', {}, [
 			h('style', {}, CSS),
 			h('h2', {}, 'VPN Ayırma'),
 			krLicBanner(),
 			h('p', { 'class': 'ka-sub' }, 'Hangi VPN motorunun çalışacağını seç ve hangi uygulamaların VPN\'den, hangilerinin direkt gideceğini belirle.'),
-			this.elEng, this.elWarp, this.elApps, this.buildAdd()
+			this.elEng, this.elWarp, this.elSni, this.elApps, this.buildAdd()
 		]);
-		ownNote(root, 3, [this.elApps, this.elWarp]);
-		this.fill(data[0], data[1], data[2]);
+		ownNote(root, 3, [this.elApps, this.elWarp, this.elSni]);
+		this.fill(data[0], data[1], data[2], data[3]);
 		poll.add(() => this.refresh(), 6);
 		return root;
 	},
 
 	refresh() {
 		if (this.busyNow) return Promise.resolve();
-		return Promise.all([runJson(['engines']), runJson(['apps']), runJson(['warp', 'status', '--json'])]).then(d => this.fill(d[0], d[1], d[2]));
+		return Promise.all([runJson(['engines']), runJson(['apps']), runJson(['warp', 'status', '--json']), runJson(['snibypass', 'status', '--json'])]).then(d => this.fill(d[0], d[1], d[2], d[3]));
 	},
 
-	fill(engines, apps, warp) {
+	fill(engines, apps, warp, sni) {
 		this.warp = warp || {};
+		this.sni = sni || {};
 		this.renderEngines(engines || []);
 		// Adres kutusuna yazılırken 6 sn'lik yenileme kutuyu silmesin
 		const ae = document.activeElement;
 		if (!(ae && ae.tagName === 'INPUT' && this.elWarp.contains(ae))) this.renderWarp(this.warp);
+		this.renderSni(this.sni);
 		this.renderApps(apps || []);
 	},
 
@@ -368,6 +371,62 @@ return view.extend({
 			ui.hideModal();
 			if (r.code !== 0) ui.addNotification(null, h('p', {}, outOf(r) || 'Kayıt başarısız'), 'error');
 			return this.refresh();
+		});
+	},
+
+	renderSni(s) {
+		const on = !!s.enabled, inst = !!s.installed, km = !!s.kmod;
+		let txt = 'Kapalı', cls = 'ka-tag', note = '';
+		if (on) {
+			if (s.own) txt = 'Kendi modda kullanılmaz';
+			else if (!inst) txt = 'Kurulu değil';
+			else if (!km) txt = 'Çekirdek desteği yok';
+			else if (s.active) { txt = 'Açık'; cls += ' ka-on'; }
+			else txt = 'Etkin değil';
+			if (!s.own) {
+				if (!inst) note = 'nfqws ikilisi kurulu değil. "Kur" ile indir ya da SSH: kediray snibypass install';
+				else if (!km) note = 'Çekirdekte NFQUEUE (nft queue) yok: kmod-nft-queue kurulmalı (opkg install kmod-nft-queue). VPN etkilenmez.';
+				else if (s.active) note = 'Etkin arayüz: ' + (s.iface || '?') + ' · nfqws ' + (s.version || '?');
+				else note = 'VPN ve WAN hazır olunca kendiliğinden başlar.';
+			}
+		}
+		const btns = [];
+		if (on && !s.own && !inst) btns.push(h('button', { 'class': 'btn cbi-button cbi-button-action', 'click': ui.createHandlerFn(this, () => this.sniInstall()) }, 'Kur'));
+		btns.push(h('button', { 'class': 'btn cbi-button' + (on ? '' : ' cbi-button-action'), 'click': ui.createHandlerFn(this, () => this.app(['snibypass', on ? 'off' : 'on'])) }, on ? 'Kapat' : 'Aç'));
+		dom.content(this.elSni, [
+			h('h3', {}, 'SNI Bypass'),
+			h('div', { 'class': 'ka-sub' }, 'Zapret (nfqws) ile DPI/SNI atlatma katmanı: yalnızca Direkt giden TLS/HTTP bağlantılarının ilk paketleri yanıltılır; VPN tüneline ve Parçala uygulamalarına dokunulmaz. Operatörün alan adına (SNI) göre engellediği sitelere doğrudan erişim içindir.'),
+			h('div', { 'class': 'ka-row' }, [
+				h('div', {}, [h('b', {}, 'Durum'), h('span', { 'class': cls }, txt), note ? h('div', { 'class': 'ka-sub' }, note) : '']),
+				h('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap' }, btns)
+			])
+		]);
+	},
+
+	// nfqws ikilisi eksikse arka planda indir (panel isteği zaman aşımına uğramasın; engine-bg deseni)
+	sniInstall() {
+		const out = h('pre', { 'style': 'max-height:220px;overflow:auto;white-space:pre-wrap;font-size:.85em' }, 'İndiriliyor…');
+		const close = h('button', { 'class': 'btn', 'disabled': true, 'click': () => { ui.hideModal(); this.refresh(); } }, 'Kapat');
+		ui.showModal('SNI Bypass kuruluyor…', [
+			h('p', {}, 'Zapret nfqws indiriliyor ve çekirdek desteği denetleniyor. İşlem arka planda sürer.'),
+			out, h('div', { 'class': 'right' }, close)
+		]);
+		let fails = 0;
+		const poll1 = () => run(['snibypass', 'install-log']).then(r => {
+			fails = 0;
+			const lines = (r.stdout || '').split('\n'), st = lines.shift() || '';
+			out.textContent = lines.join('\n').trim() || 'İndiriliyor…';
+			out.scrollTop = out.scrollHeight;
+			if (/^DONE/.test(st)) {
+				const good = st === 'DONE 0';
+				out.textContent += '\n\n' + (good ? 'Tamamlandı ✔' : 'Hata ile bitti — VPN etkilenmedi; sonra yeniden dene.');
+				close.disabled = false;
+				if (good) run(['snibypass', 'restart']).then(() => this.refresh()); else this.refresh();
+			} else setTimeout(poll1, 2000);
+		}).catch(() => { if (++fails < 10) setTimeout(poll1, 2500); else { close.disabled = false; } });
+		return run(['snibypass', 'install-bg']).then(r => {
+			if (r.code !== 0) { out.textContent = outOf(r) || 'Başlatılamadı'; close.disabled = false; return; }
+			setTimeout(poll1, 1200);
 		});
 	},
 

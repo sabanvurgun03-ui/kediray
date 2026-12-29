@@ -159,7 +159,7 @@ fi
 step "Gerekli paketler kuruluyor"
 REQ="ucode ucode-mod-uci ucode-mod-fs ip-full curl ca-bundle unzip openssl-util"
 OPT="conntrack"
-EXTRA="hev-socks5-tunnel kmod-tun kmod-nft-tproxy kmod-nft-socket"
+EXTRA="hev-socks5-tunnel kmod-tun kmod-nft-tproxy kmod-nft-socket kmod-nft-queue"
 # Paket listesi ancak eksik paket varsa güncellenir (yeniden kurulumda beklemeyi kaldırır)
 MISSING=""
 for p in $REQ $OPT $EXTRA; do pkg_installed "$p" || MISSING="$MISSING $p"; done
@@ -495,6 +495,15 @@ if ! geo_have; then
 	fi
 	geo_have && ok "geoip/geosite hazır" || warn "geoip/geosite bulunamadı: Xray başlamayabilir. Elle: kediray update-geo"
 fi
+
+# ---------------------------------------------------------------- 5b. SNI Bypass (Zapret nfqws)
+# Direkt giden TLS/HTTP'de DPI/SNI atlatma katmanı (VPN Ayırma sayfasındaki "SNI Bypass" kartı, varsayılan açık).
+# nfqws ikilisi GitHub'dan indirilir (zapret openwrt-embedded, SHA256 doğrulamalı); kmod-nft-queue yoksa etkinleşmez.
+# İkisi de olmasa da kurulum ve VPN çalışmaya devam eder; sonra elle: kediray snibypass install
+step "SNI Bypass (Zapret nfqws)"
+pkg_installed kmod-nft-queue && ok "kmod-nft-queue (kurulu)" || { pkg_add kmod-nft-queue && ok "kmod-nft-queue" || warn "kmod-nft-queue kurulamadı: SNI Bypass çalışmaz (VPN etkilenmez)"; }
+modprobe nft_queue 2>/dev/null
+if /usr/bin/kediray snibypass install; then ok "SNI Bypass hazır (Direkt trafikte DPI/SNI atlatma)"; else warn "SNI Bypass şu an hazır değil; sonra deneyin: kediray snibypass install (VPN etkilenmez)"; fi
 
 # ---------------------------------------------------------------- 6. tercihler
 step "Tercihler"

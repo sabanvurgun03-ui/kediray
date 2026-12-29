@@ -44,6 +44,9 @@ config main 'main'
 	option tcp_keepalive '30'
 	# QUIC'i (UDP 443) reddet: tarayıcı anında TCP'ye (tünele) geçer (v2rayNG/Xray varsayılanı)
 	option block_quic '1'
+	# SNI Bypass (Zapret nfqws): Direkt giden TLS/HTTP'de DPI/SNI atlatma katmanı (1 = açık, 0 = kapalı).
+	# Yalnızca Direkt çıkan TCP 80/443 trafiğine uygulanır; VPN tüneli etkilenmez. Gelişmiş: sni_opt ile nfqws seçenekleri değiştirilebilir.
+	option sni_bypass '1'
 	# 1 = alan adını sunucu çözsün (her bağlantıya bir tur ekler); 0 = hedef IP korunur
 	option sniff_override '0'
 	# auto: Discord/WARP gibi DNS'i bozuk uygulamalar varsa hedef alan adıyla değiştirilir | off: hiç değiştirilmez (en hızlı)

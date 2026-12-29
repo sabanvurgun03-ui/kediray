@@ -1953,6 +1953,247 @@ port_open() { # tcp port dinleniyor mu (IPv4 veya IPv6 soket)
 	awk -v p=":$hex" 'FNR > 1 && $4 == "0A" && substr($2, length($2) - 4) == p { f = 1 } END { exit !f }' $files
 }
 
+# ---------- SNI Bypass (Zapret nfqws): Direkt giden TLS/HTTP'de DPI/SNI atlatma ----------
+# Ayrı nftables tablosu (inet kediray_sni) + nfqws (zapret). Yalnızca WAN'a Direkt çıkan TCP 80/443'ün ilk paketleri
+# NFQUEUE'ya verilir; nfqws sahte paketle (fake + TTL + md5sig) DPI'ı yanıltır. VPN tüneline (MARK_CORE) ve sunucu
+# IP'lerine dokunulmaz. nfqws ikilisi GitHub'dan (zapret openwrt-embedded, SHA256 doğrulamalı) indirilir; yoksa ya da
+# çekirdekte NFQUEUE (kmod-nft-queue) yoksa katman sessizce devre dışı kalır (VPN etkilenmez).
+SNI_DIR="$SHARE/zapret"
+SNI_BIN="$SNI_DIR/nfqws"
+SNI_ZVER=v72.13
+SNI_QNUM=215
+sni_on() { [ "$(uget main.sni_bypass)" != 0 ]; }   # tanımsız/boş = açık (varsayılan)
+sni_bin() { [ -x "$SNI_BIN" ] && echo "$SNI_BIN"; }
+sni_arch() {
+	local a
+	a=$(. /etc/openwrt_release 2>/dev/null; echo "$DISTRIB_ARCH")
+	[ -n "$a" ] || a=$(uname -m)
+	case "$a" in
+		aarch64*|arm64*) echo linux-arm64 ;;
+		arm_*|armv7*|armv6*|arm*) echo linux-arm ;;
+		x86_64*) echo linux-x86_64 ;;
+		i386*|i686*|x86*) echo linux-x86 ;;
+		mipsel*|mipsle*) echo linux-mipsel ;;
+		mips64*) echo linux-mips64 ;;
+		mips*) echo linux-mips ;;
+		powerpc*|ppc*) echo linux-ppc ;;
+		*) return 1 ;;
+	esac
+}
+sni_bin_sha() { # zapret v72.13 sha256sum.txt (mimariye göre nfqws)
+	case "$(sni_arch)" in
+		linux-arm64) echo 75fc3d6352eb9ebf510dfa470797c5ea079c475755ae3c0a79b1e9aaaf0c37a6 ;;
+		linux-arm) echo a6281e65fdd74f1d72be2b6b86c4b8c068c275fd3ae35abe520921fb551d3058 ;;
+		linux-x86_64) echo f34615964d7321650197cd69d3f7cbfdaabe8118b5a0d57c6e41dccdff658999 ;;
+		linux-x86) echo 24519298173a96935508d8f60263c62a6ad5f0a0a7d7e9702fd612e52355e7d1 ;;
+		linux-mipsel) echo 71b558ddbfaea3a2ca7484cb95ca4fa6dd5b8785750ed7e07c677af4231294aa ;;
+		linux-mips64) echo cf5a9b6d28cb9a81fd04d0280ff5d9aaa34f0a2c7807502ce567cc8638d992be ;;
+		linux-mips) echo f385d610da994c9473263d2df187fcfdd19a1b7b254937b5aa3c983be239db83 ;;
+		linux-ppc) echo c4e828515eee9582a49b1e829e73b7a1370b456b4d33a85ece0ee68595efe5fc ;;
+	esac
+}
+sni_probe() { # nftables 'queue' ifadesi bu çekirdekte var mı (kmod-nft-queue); sonucu önbelleğe yaz
+	local r=0
+	modprobe nft_queue 2>/dev/null
+	nft delete table inet kr_sni_probe 2>/dev/null
+	nft -f - >/dev/null 2>&1 <<'NFT' || r=1
+table inet kr_sni_probe {
+	chain c {
+		type filter hook postrouting priority 101; policy accept;
+		meta l4proto tcp tcp dport 65000 queue num 299 bypass
+	}
+}
+NFT
+	nft delete table inet kr_sni_probe 2>/dev/null
+	mkdir -p "$RUN"; [ $r = 0 ] && echo 1 > "$RUN/sni.kmod" || echo 0 > "$RUN/sni.kmod"
+	return $r
+}
+sni_pkg_install() { # kmod-nft-queue (paket deposundan, internet gerekir)
+	local pm=""
+	if command -v apk >/dev/null 2>&1; then pm=apk
+	elif command -v opkg >/dev/null 2>&1; then pm=opkg; fi
+	[ -n "$pm" ] || return 1
+	if [ "$pm" = apk ]; then apk add "$@" >/tmp/kr-pkg.log 2>&1
+	else opkg update >/dev/null 2>&1; opkg install "$@" >>/tmp/kr-pkg.log 2>&1; fi
+}
+sni_dl() { # url dosya — 3.5 MB arşiv; 20 sn'lik genel indirme sınırı yetmez
+	running && curl -fsSL --noproxy '' --connect-timeout 10 -m 75 -A "v2rayNG/1.10" -x "socks5h://127.0.0.1:$(uget main.socks_port || echo 10808)" -o "$2" "$1" 2>/dev/null && [ -s "$2" ] && return 0
+	curl -fsSL --noproxy '' --connect-timeout 10 -m 75 -A "v2rayNG/1.10" -o "$2" "$1" 2>/dev/null && [ -s "$2" ]
+}
+sni_install() { # nfqws ikilisini indir/kur + çekirdek desteğini denetle
+	local arch sum tmp tgz got bin
+	arch=$(sni_arch) || { echo "SNI Bypass: bu mimari desteklenmiyor ($(uname -m))" >&2; return 1; }
+	sum=$(sni_bin_sha)
+	mkdir -p "$RUN"
+	if [ -x "$SNI_BIN" ] && [ "$(sha256sum "$SNI_BIN" 2>/dev/null | awk '{print $1}')" = "$sum" ]; then
+		echo "SNI Bypass: nfqws zaten kurulu ($SNI_ZVER)"
+	else
+		tmp=/tmp/kediray-sni; rm -rf "$tmp"; mkdir -p "$tmp"
+		tgz="https://github.com/bol-van/zapret/releases/download/$SNI_ZVER/zapret-$SNI_ZVER-openwrt-embedded.tar.gz"
+		[ -n "$GH_PROXY" ] && tgz="$GH_PROXY/$tgz"
+		echo "İndiriliyor: zapret $SNI_ZVER nfqws ($arch)"
+		if ! sni_dl "$tgz" "$tmp/z.tgz"; then echo "SNI Bypass: zapret indirilemedi (GitHub'a ulaşılamadı)" >&2; rm -rf "$tmp"; return 1; fi
+		if ! tar -xzf "$tmp/z.tgz" -C "$tmp" "zapret-$SNI_ZVER/binaries/$arch/nfqws" 2>/dev/null; then echo "SNI Bypass: arşiv açılamadı" >&2; rm -rf "$tmp"; return 1; fi
+		bin="$tmp/zapret-$SNI_ZVER/binaries/$arch/nfqws"
+		got=$(sha256sum "$bin" 2>/dev/null | awk '{print $1}')
+		if [ "$got" != "$sum" ]; then echo "SNI Bypass: SHA256 doğrulaması BAŞARISIZ" >&2; rm -rf "$tmp"; return 1; fi
+		chmod 755 "$bin"
+		if ! "$bin" --version >/dev/null 2>&1; then echo "SNI Bypass: indirilen nfqws bu cihazda çalışmıyor ($arch)" >&2; rm -rf "$tmp"; return 1; fi
+		mkdir -p "$SNI_DIR"; mv -f "$bin" "$SNI_BIN" || { rm -rf "$tmp"; return 1; }
+		chmod 755 "$SNI_BIN"; echo "$SNI_ZVER" > "$SNI_DIR/version"
+		rm -rf "$tmp"
+		"$SNI_BIN" --version 2>/dev/null | head -n1
+	fi
+	if ! sni_probe; then
+		echo "SNI Bypass: çekirdekte NFQUEUE (nft queue) yok; kmod-nft-queue kuruluyor…"
+		sni_pkg_install kmod-nft-queue || true
+		if ! sni_probe; then echo "SNI Bypass: kmod-nft-queue kurulamadı; SNI Bypass bu modemde çalışmaz (VPN etkilenmez). Elle: opkg install kmod-nft-queue" >&2; return 1; fi
+	fi
+	echo "SNI Bypass: hazır (nfqws $SNI_ZVER + NFQUEUE)"
+	return 0
+}
+sni_pid() { # çalışan nfqws sürecimizin PID'i
+	local p
+	p=$(cat "$RUN/sni.pid" 2>/dev/null)
+	case "$p" in ''|*[!0-9]*) return 1 ;; esac
+	kill -0 "$p" 2>/dev/null || return 1
+	grep -qa nfqws "/proc/$p/cmdline" 2>/dev/null || return 1
+	echo "$p"
+}
+sni_active() { local p; p=$(sni_pid) || return 1; nft list table inet kediray_sni >/dev/null 2>&1; }
+sni_stop_proc() {
+	local p i=0
+	p=$(sni_pid) || { rm -f "$RUN/sni.pid"; return 0; }
+	kill "$p" 2>/dev/null
+	while kill -0 "$p" 2>/dev/null && [ $i -lt 10 ]; do i=$((i + 1)); sleep 0.1 2>/dev/null || sleep 1; done
+	kill -9 "$p" 2>/dev/null
+	rm -f "$RUN/sni.pid"
+	return 0
+}
+sni_down() {
+	sni_stop_proc
+	nft delete table inet kediray_sni 2>/dev/null
+	return 0
+}
+sni_rules() { # $RUN/sni.nft üret (POSTNAT şeması: fw4 srcnat'tan sonra, gerçek WAN kaynak IP'siyle)
+	local wd el x
+	wd=$(wan_dev)
+	[ -n "$wd" ] || return 1
+	printf '%s\n' "$wd" > "$RUN/sni.iface"
+	el="0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4"
+	for x in $(cat "$RUN/server_ips" 2>/dev/null | tr ' ' '\n' | awk 'NF && !seen[$0]++'); do
+		case "$x" in 10.*|127.*|169.254.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|192.168.*|0.*|100.6[4-9].*|100.[7-9][0-9].*|100.1[01][0-9].*|100.12[0-7].*) continue ;; esac
+		el="$el, $x"
+	done
+	{
+		echo 'table inet kediray_sni'
+		echo 'delete table inet kediray_sni'
+		echo 'table inet kediray_sni {'
+		echo '	set exempt4 {'
+		echo '		type ipv4_addr; flags interval; auto-merge;'
+		echo "		elements = { $el }"
+		echo '	}'
+		echo '	chain pre {'
+		echo '		type filter hook prerouting priority -99; policy accept;'
+		echo '		icmp type time-exceeded ct mark and 0x40000000 != 0 drop'
+		echo '	}'
+		echo '	chain predefrag {'
+		echo '		type filter hook output priority -401; policy accept;'
+		echo '		meta mark and 0x40000000 != 0 jump predefrag_fake'
+		echo '	}'
+		echo '	chain predefrag_fake {'
+		echo '		meta mark and 0x20000000 != 0 notrack'
+		echo '	}'
+		echo '	chain postnat_hook {'
+		echo '		type filter hook postrouting priority 101; policy accept;'
+		echo '		meta mark and 0x40000000 == 0 jump postnat'
+		echo '	}'
+		echo '	chain postnat {'
+		echo "		oifname \"$wd\" meta mark != $MARK_CORE meta mark != $MARK_TP meta mark != $MARK_TUN ip daddr != @exempt4 meta l4proto tcp th dport { 80, 443 } ct original packets 1-6 meta mark set meta mark or 0x20000000 ct mark set ct mark or 0x40000000 queue num $SNI_QNUM bypass"
+		echo '	}'
+		echo '}'
+	} > "$RUN/sni.nft"
+}
+sni_up() { # SNI katmanını başlat (VPN kuralları uygulandıktan sonra)
+	if ! sni_on; then sni_down; return 0; fi
+	[ -f "$RUN/fw" ] || return 0   # yalnız KediRay VPN'i açıkken (fw_up_real sonunda) çalışır
+	if [ "$(capture_eff)" = own ]; then sni_down; return 0; fi
+	local bin wd opt p i=0
+	bin=$(sni_bin) || { sni_down; sayerr "SNI bypass: nfqws kurulu değil (kediray snibypass install)"; return 1; }
+	if ! sni_probe; then sni_down; sayerr "SNI bypass: çekirdekte NFQUEUE yok (kmod-nft-queue kurulu değil)"; return 1; fi
+	wd=$(wan_dev)
+	[ -n "$wd" ] || { sni_down; return 1; }
+	sni_rules || return 1
+	sni_stop_proc
+	nft delete table inet kediray_sni 2>/dev/null
+	opt=$(uget main.sni_opt)
+	[ -n "$opt" ] || opt="--filter-tcp=80,443 --dpi-desync=fake --dpi-desync-ttl=3 --dpi-desync-fooling=md5sig"
+	: > "$RUN/sni.log"
+	# shellcheck disable=SC2086
+	( $(command -v setsid) sh -c 'echo $$ > "$1"; shift; exec "$@"' sh "$RUN/sni.pid" "$bin" --qnum="$SNI_QNUM" --dpi-desync-fwmark=0x40000000 $opt >>"$RUN/sni.log" 2>&1 </dev/null & )
+	while [ $i -lt 10 ]; do p=$(cat "$RUN/sni.pid" 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null && break; i=$((i + 1)); sleep 0.1 2>/dev/null || sleep 1; done
+	if ! sni_pid >/dev/null; then sni_down; sayerr "SNI bypass: nfqws başlatılamadı ($(tail -n1 "$RUN/sni.log" 2>/dev/null))"; return 1; fi
+	if ! nft -f "$RUN/sni.nft"; then sni_down; sayerr "SNI bypass: nftables kuralları yüklenemedi"; return 1; fi
+	log "SNI bypass açık ($wd, zapret $SNI_ZVER)"
+	return 0
+}
+sni_status_json() {
+	local on=false act=false inst=false km=false own=false pid="" iface="" ver="" reason="" kc
+	sni_on && on=true
+	[ -x "$SNI_BIN" ] && inst=true
+	own_on && own=true
+	kc=$(cat "$RUN/sni.kmod" 2>/dev/null)
+	if [ -z "$kc" ] && [ -x "$SNI_BIN" ]; then sni_probe >/dev/null 2>&1; kc=$(cat "$RUN/sni.kmod" 2>/dev/null); fi
+	[ "$kc" = 1 ] && km=true
+	pid=$(sni_pid 2>/dev/null)
+	[ -n "$pid" ] && nft list table inet kediray_sni >/dev/null 2>&1 && act=true
+	iface=$(cat "$RUN/sni.iface" 2>/dev/null); case "$iface" in *[!A-Za-z0-9_.:-]*) iface="" ;; esac
+	[ -s "$SNI_DIR/version" ] && ver=$(cat "$SNI_DIR/version" 2>/dev/null)
+	if [ "$on" = false ]; then reason=off
+	elif [ "$own" = true ]; then reason=own
+	elif [ "$inst" = false ]; then reason=nobin
+	elif [ "$km" = false ]; then reason=nokmod
+	elif [ "$act" = false ]; then reason=inactive; fi
+	printf '{"enabled":%s,"active":%s,"installed":%s,"kmod":%s,"own":%s,"iface":"%s","version":"%s","pid":%s,"reason":"%s"}\n' "$on" "$act" "$inst" "$km" "$own" "$iface" "$ver" "${pid:-0}" "$reason"
+}
+cmd_snibypass() {
+	case "$1" in
+		on|off)
+			if [ "$1" = on ]; then uci set "$CONF.main.sni_bypass=1"; else uci set "$CONF.main.sni_bypass=0"; fi
+			uci commit "$CONF"
+			if [ "$1" = off ]; then sni_down; echo "SNI Bypass kapalı"
+			elif [ -f "$RUN/fw" ] && running; then
+				if sni_up; then echo "SNI Bypass açık"; else echo "SNI Bypass kaydedildi ama şu an etkinleştirilemedi (nedeni yukarıda)" >&2; return 1; fi
+			else echo "SNI Bypass açıldı (VPN başlayınca etkinleşir)"; fi
+			;;
+		restart)
+			sni_down
+			if [ ! -f "$RUN/fw" ] || ! running; then echo "SNI Bypass ayarı kaydedildi (VPN başlayınca etkinleşir)"
+			elif sni_up; then echo "SNI Bypass yeniden başlatıldı"; else return 1; fi ;;
+		install) sni_install ;;
+		install-bg)
+			rm -f /tmp/kediray-sni.rc; : > /tmp/kediray-sni.log
+			( $(command -v setsid) sh -c '/usr/bin/kediray snibypass install; echo $? > /tmp/kediray-sni.rc' >/tmp/kediray-sni.log 2>&1 </dev/null & )
+			echo "başlatıldı" ;;
+		install-log)
+			if [ -f /tmp/kediray-sni.rc ]; then echo "DONE $(cat /tmp/kediray-sni.rc)"
+			elif [ -f /tmp/kediray-sni.log ]; then echo RUNNING
+			else echo "DONE 1"; fi
+			tail -n 60 /tmp/kediray-sni.log 2>/dev/null ;;
+		status|"")
+			if [ "${2:-}" = --json ]; then sni_status_json; return 0; fi
+			case "$(sni_status_json)" in
+				*'"active":true'*) echo "SNI Bypass: açık ve etkin" ;;
+				*'"enabled":false'*) echo "SNI Bypass: kapalı (ayar)" ;;
+				*'"reason":"own"'*) echo "SNI Bypass: kendi yapılandırma modunda kullanılmaz" ;;
+				*'"reason":"nobin"'*) echo "SNI Bypass: nfqws kurulu değil (kediray snibypass install)" ;;
+				*'"reason":"nokmod"'*) echo "SNI Bypass: çekirdekte NFQUEUE yok (kmod-nft-queue)" ;;
+				*) echo "SNI Bypass: açık ama etkin değil (VPN/WAN hazır olunca başlar)" ;;
+			esac ;;
+		*) echo "kullanım: kediray snibypass on|off|status [--json]|restart|install" >&2; return 1 ;;
+	esac
+}
+
 fw_up_real() {
 	[ -s "$RUN/config.json" ] && [ -s "$RUN/rules.nft" ] || return 1
 	local i=0 cap wport ot owntun=0
@@ -2007,7 +2248,9 @@ fw_up_real() {
 	dns_up
 	apply_node
 	echo up > "$RUN/fw"
+	sni_up || true   # SNI Bypass katmanı (başarısız olsa da VPN çalışmaya devam eder)
 	log "kurallar uygulandı ($(lan_ifs)) · modem açılışından $(cut -d. -f1 /proc/uptime) sn sonra"
+	return 0
 }
 
 rules_down() {
@@ -2021,6 +2264,7 @@ rules_down() {
 }
 
 fw_down_real() {
+	sni_down
 	traffic_sample save
 	nft delete table inet kediray 2>/dev/null
 	nft delete table inet kediray_out 2>/dev/null
@@ -4217,6 +4461,10 @@ cmd_watchdog() {
 	fi
 	dns_guard
 	band_tick
+	# SNI Bypass: nfqws düşmüş ya da nftables tablosu silinmişse geri kur (bağımlılıklar hazırsa)
+	if running && [ -f "$RUN/fw" ] && sni_on && [ "$(capture_eff)" != own ] && [ -x "$SNI_BIN" ] && [ "$(cat "$RUN/sni.kmod" 2>/dev/null)" = 1 ] && ! sni_active; then
+		sni_up || true
+	fi
 	running && { direct_watch; mvpn_watch; devip_watch; }
 	iv=$(uget main.sub_interval); iv=${iv:-0}
 	if [ "$iv" -gt 0 ] 2>/dev/null && [ -n "$(uget main.sub_url)" ]; then
@@ -4500,6 +4748,7 @@ KediRay - OpenWrt Xray VPN yöneticisi
   kediray log               Son kayıtlar
   kediray autodirect on|off          Direkt çıkış yokken "direkt" seçilenleri otomatik VPN'e çevir (on) ya da seçime hep uy (off)
   kediray warp register|on|off|test  Cloudflare WARP hesabı ve testi (bağlanılan şehir, ping); via direct|vpn, net h3|h2, addr <ip[:port]>|auto (mihomo)
+  kediray snibypass on|off|status [--json]|install   SNI Bypass (Zapret nfqws): Direkt giden TLS/HTTP'de DPI/SNI atlatma (varsayılan açık)
   kediray engines                    VPN motorları ve durumları (JSON)
   kediray engine <ad> start|stop     Motoru başlat/durdur (aynı anda yalnızca biri çalışır)
   kediray core-own on|off            Kendi yapılandırma modu: seçilen çekirdek kendi YAML/JSON dosyasıyla çalışır
@@ -4534,6 +4783,7 @@ case "$cmd" in
 	add|app|app-add|app-del|device|node-enable|import-xwrt|restore|autodirect) lic_gate ;;
 	node) case "$1" in save|del) lic_gate ;; esac ;;
 	warp) case "$1" in status|test|"") ;; *) lic_gate ;; esac ;;
+	snibypass) case "$1" in status|install|install-bg|install-log|restart|"") ;; *) lic_gate ;; esac ;;
 	band) case "$1" in status|info|now|scan|"") ;; *) lic_gate ;; esac ;;
 esac
 case "$cmd" in
@@ -4612,6 +4862,7 @@ case "$cmd" in
 	direct) cmd_direct "$@" ;;
 	autodirect) cmd_autodirect "$@" ;;
 	warp) cmd_warp "$@" ;;
+	snibypass) cmd_snibypass "$@" ;;
 	band) cmd_band "$@" ;;
 	wan-ready) cmd_wan_ready ;;
 	fixboot) cmd_fixboot "$@" ;;
