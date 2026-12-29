@@ -227,7 +227,29 @@ ucode -e 'require("uci"); require("fs");' 2>/dev/null || die "ucode-mod-uci / uc
 
 # ---------------------------------------------------------------- 4. dosyalar
 step "KediRay dosyaları yazılıyor"
-[ -x /etc/init.d/kediray ] && /etc/init.d/kediray stop >/dev/null 2>&1
+# Eski sürüm hatası (<=1.28.0): init betiğinin arka planda başlattığı fw-up'tan doğan nfqws, procd kilidini
+# (fd 1000 -> /tmp/lock/procd_kediray.lock) devralıp tutuyordu; /etc/init.d/kediray stop procd_lock'ta sonsuza
+# dek kilitleniyor ve güncelleme bu adımda takılıyordu. Önce KediRay'in nfqws'ini durdur (kilit açılır).
+for krd in /proc/[0-9]*; do
+	tr '\0' ' ' < "$krd/cmdline" 2>/dev/null | grep -q '/usr/share/kediray/zapret/nfqws' && kill "${krd#/proc/}" 2>/dev/null
+done
+krp=$(cat /var/etc/kediray/sni.pid 2>/dev/null)
+case "$krp" in ''|*[!0-9]*) ;; *) tr '\0' ' ' < "/proc/$krp/cmdline" 2>/dev/null | grep -q nfqws && kill "$krp" 2>/dev/null ;; esac
+sleep 1
+for krd in /proc/[0-9]*; do
+	tr '\0' ' ' < "$krd/cmdline" 2>/dev/null | grep -q '/usr/share/kediray/zapret/nfqws' && kill -9 "${krd#/proc/}" 2>/dev/null
+done
+# Servisi durdur; yine takılırsa 15 sn sonra bırak (bayat procd kilidi + süreçler temizlenir), kurulum devam eder
+if [ -x /etc/init.d/kediray ]; then
+	/etc/init.d/kediray stop >/dev/null 2>&1 &
+	krsp=$!; kri=0
+	while kill -0 "$krsp" 2>/dev/null && [ $kri -lt 15 ]; do sleep 1; kri=$((kri + 1)); done
+	if kill -0 "$krsp" 2>/dev/null; then
+		kill -9 "$krsp" 2>/dev/null
+		rm -f /tmp/lock/procd_kediray.lock /var/lock/procd_kediray.lock 2>/dev/null
+		for krb in xray mihomo hev-socks5-tunnel; do krz=$(pidof "$krb" 2>/dev/null); [ -n "$krz" ] && kill -9 $krz 2>/dev/null; done
+	fi
+fi
 mkdir -p /usr/share/kediray/bin /var/etc/kediray /www/luci-static/resources/view/kediray \
 	/usr/share/luci/menu.d /usr/share/rpcd/acl.d /etc/hotplug.d/iface /etc/hotplug.d/firewall /etc/init.d /usr/bin
 

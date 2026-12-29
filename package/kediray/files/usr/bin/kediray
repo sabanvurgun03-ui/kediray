@@ -2157,7 +2157,8 @@ sni_up() { # SNI katmanını başlat (VPN kuralları uygulandıktan sonra)
 	[ -n "$opt" ] || opt="--filter-tcp=80,443 --dpi-desync=fake --dpi-desync-ttl=3 --dpi-desync-fooling=md5sig"
 	: > "$RUN/sni.log"
 	# shellcheck disable=SC2086
-	( $(command -v setsid) sh -c 'echo $$ > "$1"; shift; exec "$@"' sh "$RUN/sni.pid" "$bin" --qnum="$SNI_QNUM" --dpi-desync-fwmark=0x40000000 $opt >>"$RUN/sni.log" 2>&1 </dev/null & )
+	# exec 1000>&-: procd kilidi (fd 1000) nfqws'e devralınmasın; yoksa /etc/init.d/kediray stop/restart procd_lock'ta kilitlenir
+	( $(command -v setsid) sh -c 'echo $$ > "$1"; shift; exec 1000>&- 2>/dev/null; exec "$@"' sh "$RUN/sni.pid" "$bin" --qnum="$SNI_QNUM" --dpi-desync-fwmark=0x40000000 $opt >>"$RUN/sni.log" 2>&1 </dev/null & )
 	while [ $i -lt 10 ]; do p=$(cat "$RUN/sni.pid" 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null && break; i=$((i + 1)); sleep 0.1 2>/dev/null || sleep 1; done
 	if ! sni_pid >/dev/null; then sni_down; sayerr "SNI bypass: nfqws başlatılamadı ($(tail -n1 "$RUN/sni.log" 2>/dev/null))"; return 1; fi
 	if ! nft -f "$RUN/sni.nft"; then sni_down; sayerr "SNI bypass: nftables kuralları yüklenemedi"; return 1; fi
@@ -3965,11 +3966,9 @@ warp_enable_service() { # WARP'ı ana çıkış yaparken KediRay açık olsun (�
 	uci set "$CONF.main.enabled=1"
 	/etc/init.d/kediray enable >/dev/null 2>&1
 }
-warp_after_apply() { # WARP ayarı değişti: yapılandırmayı uygula + SNI katmanını tazele (WARP ana çıkışta MASQUE TLS kuralı)
-	local rc=0
-	apply_changes || rc=$?
-	if [ -f "$RUN/fw" ] && running; then sni_up >/dev/null 2>&1 || true; fi
-	return $rc
+warp_after_apply() { # WARP ayarı değişti: yapılandırmayı uygula (SNI katmanı fw_up_real içinde tazelenir)
+	# Not: burada ayrıca sni_up çağırmak, arka plandaki init fw-up'ı ile yarışıp iki nfqws başlatabiliyordu.
+	apply_changes
 }
 # --- WARP ping optimizasyonu (X28 rehberi): uç nokta seçimi ve MASQUE SNI ---
 WARP_EP_CAND="162.159.199.4 162.159.199.2 162.159.198.2 162.159.198.1"

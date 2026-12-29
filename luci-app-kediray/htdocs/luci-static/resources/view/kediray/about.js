@@ -467,7 +467,7 @@ return view.extend({
 	},
 
 	runUpdate(r, grace) {   // grace: kurulum günlüğü henüz yokken kaç yoklama (2 sn) beklenir; depodan indirme uzun sürebilir
-		const TOTAL = 7;   // kurulumun ana adımları (==> satırları)
+		const TOTAL = 8;   // kurulumun ana adımları (==> satırları; SNI Bypass adımı dahil)
 		return Promise.resolve(r).then(r => {
 			if (!r) return;
 			if (r.code !== 0) {
