@@ -358,6 +358,9 @@ const APPS = map(filter(of('app'), a => a.enabled != '0'), a => (DIRECT_DEAD && 
 // TLS parçalama (SNI engeli aşma): 'frag' yönlü uygulamalar direkt çıkar ama TLS el sıkışması küçük parçalara bölünür.
 const FRAG_ON = length(filter(APPS, a => a.route == 'frag')) > 0;
 const WARP_ON = on(opt('warp'), false) && opt('warp_key', '') != '' && opt('warp_pub', '') != '' && opt('warp_v4', '') != '';
+// mihomo'da WARP: MASQUE (mihomo 'type: masque'). WireGuard hesabından ayrıdır (`kediray warp register` mihomo etkinken alır).
+// SNI yazılmaz: mihomo Cloudflare'in kendi adını kullanır. h3 = UDP 443 (düşük gecikme), h2 = TCP 443 (UDP kesilen hat).
+const MQ_ON = on(opt('warp_mq'), false) && opt('warp_mq_key', '') != '' && opt('warp_mq_pub', '') != '' && opt('warp_mq_v4', '') != '';
 const RULES = map(filter(of('rule'), r => r.enabled != '0'), r => (DIRECT_DEAD && r.target == 'direct') ? { ...r, target: 'proxy' } : r);
 // Bildirim (FCM/APNs) direkt istisnası: direkt çıkış yokken kapalı (yoksa bildirimler hiç gelmez)
 const PUSH_FIX = on(opt('push_fix'), false) && !DIRECT_RAW_DEAD;
@@ -1362,11 +1365,23 @@ function mh_nodes() {
 	return res;
 }
 function mh_tgt(t) {
-	if (t == 'warp') cwarn('WARP yönlendirmesi bu çekirdekte yok, trafik VPN\'e yönlendirildi');
+	if (t == 'warp' && MQ_ON) return 'warp';
+	if (t == 'warp') cwarn('mihomo için WARP hesabı yok ya da kapalı, trafik VPN\'e yönlendirildi');
 	if (t == 'frag') cwarn('TLS parçalama bu çekirdekte yok, trafik direkt gönderildi');
 	if (t == 'proxy' || t == 'vpn' || t == 'warp') return 'proxy';
 	if (t == 'block') return 'REJECT';
 	return 'DIRECT';
+}
+function mh_warp() {
+	let h2 = (opt('warp_mq_net', 'h3') == 'h2');
+	let p = { name: 'warp', type: 'masque', server: h2 ? '162.159.198.2' : opt('warp_mq_ep', '162.159.198.1'), port: 443,
+		'private-key': opt('warp_mq_key'), 'public-key': opt('warp_mq_pub'), ip: opt('warp_mq_v4') + '/32',
+		mtu: num(opt('warp_mtu'), 1280), udp: true, 'handshake-timeout': 10 };
+	if (on(opt('ipv6'), false) && opt('warp_mq_v6', '') != '') p.ipv6 = opt('warp_mq_v6') + '/128';
+	if (h2) p.network = 'h2';
+	// Hattın direkt çıkışı yoksa WARP'a ancak VPN sunucusunun içinden ulaşılır
+	if (opt('warp_mq_via', 'direct') == 'vpn' || DIRECT_DEAD) p['dialer-proxy'] = 'proxy';
+	return p;
 }
 function mh_match(m, t) {
 	let R = [], tg = mh_tgt(t), dl = filter(map(L(m.domain), dom), x => x), il = L(m.ip), gd = [], gi = [];
@@ -1478,7 +1493,7 @@ function mihomo() {
 	// Sunucular her kipte KediRay'deki adlarıyla yazılır (dashboard'da "node-002" yerine okunur ad görünür). Ad: benzersiz,
 	// ayrılmış sözcüklerden kaçınır, tırnak ve ters bölü içermez (API gövdesine olduğu gibi konur). KediRay sunucu seçimini
 	// etiketle (node-00X) yapar; etiket <-> ad eşlemesi RUN/mh.names dosyasına yazılır (kediray betiği ikisini de çevirir).
-	let PN = {}, seen = { 'direct': 1, 'reject': 1, 'reject-drop': 1, 'pass': 1, 'compatible': 1, 'global': 1, 'proxy': 1, 'dns-out': 1 };
+	let PN = {}, seen = { 'direct': 1, 'reject': 1, 'reject-drop': 1, 'pass': 1, 'compatible': 1, 'global': 1, 'proxy': 1, 'warp': 1, 'dns-out': 1 };
 	for (let x in MN) {
 		let nm = trim(replace('' + (x.s.name || ''), /[\t\r\n"\\]+/g, ' '));
 		if (length(nm) > 60) nm = substr(nm, 0, 60);
@@ -1500,6 +1515,7 @@ function mihomo() {
 	for (let x in MN) if (x.n._tag != fb) push(names, pname(x.n._tag));
 	let proxies = map(MN, x => { x.p.name = pname(x.n._tag); return x.p; });
 	push(proxies, { name: 'dns-out', type: 'dns' });
+	if (MQ_ON) push(proxies, mh_warp());
 
 	let lis = [];
 	if (NATIVE) { }
@@ -1511,6 +1527,8 @@ function mihomo() {
 	push(lis, { name: 'socks-in', type: 'socks', listen: '127.0.0.1', port: socks_port, udp: true });
 	for (let x in MN)
 		push(lis, { name: 't-' + x.n._tag, type: 'socks', listen: '127.0.0.1', port: x.n._tport, udp: false, proxy: pname(x.n._tag) });
+	// `kediray warp test` için yerel giriş (sunucu test portları taban+1'den başlar, taban boştur)
+	if (MQ_ON) push(lis, { name: 't-warp', type: 'socks', listen: '127.0.0.1', port: num(opt('test_base', null), 21000), udp: false, proxy: 'warp' });
 
 	let R = [];
 	if (DNS_MODE != 'off') push(R, 'DST-PORT,53,dns-out');

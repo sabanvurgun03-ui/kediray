@@ -294,10 +294,14 @@ return view.extend({
 	},
 
 	renderWarp(w) {
-		const reg = !!w.registered;
-		const via = h('select', { 'change': ui.createHandlerFn(this, ev => this.app(['warp', 'via', ev.target.value])) }, [
-			h('option', { 'value': 'vpn' }, 'VPN sunucusunun içinden (önerilen)'), h('option', { 'value': 'direct' }, 'Doğrudan hattan')]);
-		via.value = w.via || 'vpn';
+		const reg = !!w.registered, mq = w.net === 'h3' || w.net === 'h2';   // mq: mihomo (MASQUE); 'wg': Xray (WireGuard)
+		const via = h('select', { 'change': ui.createHandlerFn(this, ev => this.warpSet(['warp', 'via', ev.target.value])) }, mq
+			? [h('option', { 'value': 'direct' }, 'Doğrudan hattan (düşük ping)'), h('option', { 'value': 'vpn' }, 'VPN sunucusunun içinden')]
+			: [h('option', { 'value': 'vpn' }, 'VPN sunucusunun içinden (önerilen)'), h('option', { 'value': 'direct' }, 'Doğrudan hattan')]);
+		via.value = w.via || (mq ? 'direct' : 'vpn');
+		const net = h('select', { 'change': ui.createHandlerFn(this, ev => this.warpSet(['warp', 'net', ev.target.value])) }, [
+			h('option', { 'value': 'h3' }, 'UDP 443 (düşük ping)'), h('option', { 'value': 'h2' }, 'TCP 443 (UDP kesilen hatta)')]);
+		net.value = w.net;
 		dom.content(this.elWarp, [
 			h('h3', {}, 'Cloudflare WARP'),
 			h('div', { 'class': 'ka-sub' }, 'Seçtiğin uygulamaların çıkışı Cloudflare WARP olur: site seni VPN sunucusunun değil Cloudflare\'in IP\'si olarak görür. Her uygulamanın yanındaki "WARP" düğmesiyle seçilir.'),
@@ -305,10 +309,40 @@ return view.extend({
 				h('div', {}, [h('b', {}, 'Durum'), h('span', { 'class': 'ka-tag' + (reg && w.enabled ? ' ka-on' : '') }, !reg ? 'Hesap yok' : (w.enabled ? 'Açık' : 'Kapalı'))]),
 				h('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap' }, !reg
 					? [h('button', { 'class': 'btn cbi-button cbi-button-action', 'click': ui.createHandlerFn(this, () => this.warpRegister()) }, 'WARP hesabı oluştur')]
-					: [h('button', { 'class': 'btn cbi-button', 'click': ui.createHandlerFn(this, () => this.app(['warp', w.enabled ? 'off' : 'on'])) }, w.enabled ? 'Kapat' : 'Aç'),
-						h('button', { 'class': 'btn cbi-button cbi-button-negative', 'click': ui.createHandlerFn(this, () => this.app(['warp', 'forget'])) }, 'Hesabı sil')])
+					: [mq && w.enabled ? h('button', { 'class': 'btn cbi-button cbi-button-action', 'click': ui.createHandlerFn(this, () => this.warpTest()) }, 'Test et') : '',
+						h('button', { 'class': 'btn cbi-button', 'click': ui.createHandlerFn(this, () => this.warpSet(['warp', w.enabled ? 'off' : 'on'])) }, w.enabled ? 'Kapat' : 'Aç'),
+						h('button', { 'class': 'btn cbi-button cbi-button-negative', 'click': ui.createHandlerFn(this, () => this.warpSet(['warp', 'forget'])) }, 'Hesabı sil')])
 			]),
-			reg ? h('div', { 'class': 'ka-row' }, [h('div', {}, 'WARP bağlantı yolu'), via]) : ''
+			reg ? h('div', { 'class': 'ka-row' }, [h('div', {}, 'WARP bağlantı yolu'), via]) : '',
+			reg && mq ? h('div', { 'class': 'ka-row' }, [h('div', {}, 'WARP bağlantı türü'), net]) : '',
+			reg && mq && w.enabled && this.warpRes ? this.warpResult(this.warpRes) : ''
+		]);
+	},
+
+	// Ayar değişince eski test sonucu geçersizdir
+	warpSet(args) { this.warpRes = null; return this.app(args); },
+
+	warpTest() {
+		return runJson(['warp', 'test', '--json']).then(r => {
+			this.warpRes = (r && r.net) ? r : { ok: false };
+			this.renderWarp(this.warp);
+		});
+	},
+
+	warpResult(r) {
+		if (!r.ok) return h('div', { 'class': 'ka-row' }, [h('div', { 'style': 'color:#d23f3f' }, [h('b', {}, 'WARP bağlanamadı'),
+			h('div', { 'class': 'ka-sub' }, 'Bağlantı türünü TCP 443 yapıp yeniden dene. Hattın VPN\'siz interneti yoksa doğrudan WARP çalışmaz.')])]);
+		const diff = r.ms != null && r.direct_ms != null ? r.ms - r.direct_ms : null;
+		return h('div', { 'class': 'ka-row' }, [
+			h('div', {}, [
+				h('b', {}, r.colo === 'IST' ? 'WARP çalışıyor · İstanbul' : 'WARP çalışıyor · ' + (r.colo || '?')),
+				h('div', { 'class': 'ka-sub' }, r.colo === 'IST' ? 'Türkiye sunucusuna bağlısın.' : 'İstanbul (IST) değil. Şehri operatörün yönlendirmesi belirler, buradan seçilemez.')
+			]),
+			h('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap' }, [
+				h('span', { 'class': 'ka-tag' }, 'WARP ' + (r.ms != null ? r.ms + ' ms' : '?')),
+				h('span', { 'class': 'ka-tag' }, 'Direkt ' + (r.direct_ms != null ? r.direct_ms + ' ms' : '?')),
+				diff !== null ? h('span', { 'class': 'ka-tag' + (diff <= 10 ? ' ka-on' : '') }, (diff > 0 ? '+' : '') + diff + ' ms') : ''
+			])
 		]);
 	},
 

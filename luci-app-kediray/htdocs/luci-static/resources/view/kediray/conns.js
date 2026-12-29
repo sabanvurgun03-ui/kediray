@@ -49,12 +49,12 @@ function runJson(args) {
 	document.head.appendChild(st);
 })();
 
-const ROUTE = { direct: 'Direkt', frag: 'Direkt', vpn: 'VPN', warp: 'VPN (WARP)', block: 'Engel' };
+const ROUTE = { direct: 'Direkt', frag: 'Direkt', vpn: 'VPN', warp: 'WARP', block: 'Engel' };
 
 function pill(c) {
 	if (c.via === 'direct') return h('span', { 'class': 'kc-p kc-d' }, 'Direkt');
 	if (c.via === 'block') return h('span', { 'class': 'kc-p kc-b' }, 'Engel');
-	return h('span', { 'class': 'kc-p kc-v', 'title': c.out ? 'Çıkış: ' + c.out : '' }, 'VPN');
+	return h('span', { 'class': 'kc-p kc-v', 'title': c.out ? 'Çıkış: ' + c.out : '' }, c.out === 'warp' ? 'WARP' : 'VPN');
 }
 function verdict(c) {
 	if (c.bad) return h('span', { 'class': 'kc-p kc-x', 'title': 'Kurala göre ' + (ROUTE[c.want] || c.want) + ' gitmeliydi' }, '✖ ' + (ROUTE[c.want] || c.want) + ' olmalı');
