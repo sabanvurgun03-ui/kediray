@@ -620,18 +620,20 @@ function xray() {
 		} }),
 		inbounds: inb,
 		outbounds: outb,
-		observatory: {
+		// WARP ana çıkışta VPN sunucusu hiç kullanılmaz: gözlemci (observatory) ve sunucu balancer'ı konmaz;
+		// böylece Xray sunucuları otomatik yoklamaz/bağlanmaz. Tüm proxy kuralları zaten outboundTag: warp.
+		...(WARP_MAIN ? {} : { observatory: {
 			subjectSelector: ['node-'],
 			probeUrl: opt('probe_url', 'https://www.gstatic.com/generate_204'),
 			probeInterval: opt('probe_interval', '2m'),
 			enableConcurrency: true
-		},
+		} }),
 		routing: {
 			domainStrategy: 'AsIs',
-			balancers: [{ tag: 'proxy',
-				selector: (WARP_MAIN || DISC || !length(NODES)) ? ['__yok__'] : ['node-'],
+			...(WARP_MAIN ? {} : { balancers: [{ tag: 'proxy',
+				selector: DISC ? ['__yok__'] : ['node-'],
 				strategy: { type: 'leastPing' },
-				fallbackTag: WARP_MAIN ? 'warp' : ((DISC || !length(NODES)) ? 'direct' : fb) }],
+				fallbackTag: DISC ? 'direct' : fb }] }),
 			rules: R
 		}
 	};
@@ -1530,14 +1532,14 @@ function mihomo() {
 	}
 
 	// Sunucu listesi: seçilen en başta (select grubu ilk elemanı varsayılan yapar).
-	// Ana çıkış WARP (MQ_MAIN): grup başında 'warp' olur; sunucu yoksa grup yalnız WARP'tan oluşur.
+	// Ana çıkış WARP (MQ_MAIN): grup YALNIZ 'warp' olur; VPN sunucusu kullanılmaz/seçilemez (sunucu outbound'ları yalnız ping/test için durur).
 	let names = [];
 	if (MQ_MAIN) push(names, 'warp');
-	if (length(MN)) {
+	else if (length(MN)) {
 		let f = (fb && PN[fb]) ? fb : MN[0].n._tag;
 		push(names, pname(f));
 		for (let x in MN) if (x.n._tag != f) push(names, pname(x.n._tag));
-	} else if (!MQ_MAIN) push(names, pname(fb));
+	} else push(names, pname(fb));
 	let proxies = map(MN, x => { x.p.name = pname(x.n._tag); return x.p; });
 	push(proxies, { name: 'dns-out', type: 'dns' });
 	if (MQ_ON) push(proxies, mh_warp());
@@ -1630,7 +1632,9 @@ function mihomo() {
 			sniff: { TLS: { ports: [443, 8443] }, HTTP: { ports: [80, 8080] }, QUIC: { ports: [443] } } },
 		listeners: lis,
 		proxies: proxies,
-		'proxy-groups': [(!MQ_MAIN && DISC) ? { name: 'proxy', type: 'select', proxies: ['DIRECT'] } : { name: 'proxy', type: 'select', proxies: names }],
+		'proxy-groups': [MQ_MAIN ? { name: 'proxy', type: 'select', proxies: ['warp'] }
+			: DISC ? { name: 'proxy', type: 'select', proxies: ['DIRECT'] }
+			: { name: 'proxy', type: 'select', proxies: names }],
 		rules: R
 	};
 	if (dash_on()) { cfg['external-controller'] = '0.0.0.0:' + api_port; cfg.secret = dash_secret(); cfg['external-ui'] = 'ui'; }

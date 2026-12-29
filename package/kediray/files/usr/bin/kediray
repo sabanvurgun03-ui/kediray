@@ -2346,6 +2346,7 @@ fw_zone() {
 # (Xray'in kendi leastPing seçimi eşit hızdaki sunucular arasında sürekli gidip gelir.)
 set_override() { # <etiket>
 	own_on && return 0
+	warp_main_eff && return 0   # WARP ana çıkışta balancer/sunucu seçimi yok
 	local i=0
 	while ! { if [ "$(engine)" = xray ]; then xr api bo -s "$(api_addr)" -b proxy "$1"; else engine_api_select "$1"; fi; } >/dev/null 2>&1; do
 		i=$((i + 1)); [ $i -gt 10 ] && { say "sunucu seçimi uygulanamadı (API yanıt vermedi)"; return 1; }
@@ -2420,6 +2421,8 @@ auto_pick() { # [hariç etiket] -> en hızlı çalışan sunucunun etiketi (para
 
 apply_node() {
 	own_on && return 0
+	# WARP ana çıkış: VPN sunucusu hiç kullanılmaz; otomatik/elle seçim ve sunucu yoklaması yapılmaz
+	warp_main_eff && { rm -f "$RUN/sticky.fail"; return 0; }
 	local sel tag
 	sel=$(uget main.node)
 	[ "$sel" = none ] && return 0
@@ -2440,6 +2443,7 @@ apply_node() {
 # Otomatik modda: seçili sunucu 2 kez üst üste yanıt vermezse (≈2 dk) çalışan en hızlıya geç
 sticky_check() {
 	local cur n new
+	warp_main_eff && return 0   # WARP ana çıkışta sunucu ölçülmez/seçilmez
 	[ "$(uget main.node)" = auto ] || return 0
 	cur=$(cat "$RUN/sticky" 2>/dev/null)
 	[ -n "$cur" ] || { apply_node; return 0; }
@@ -4068,7 +4072,8 @@ cmd_warp() { # register | on | off | main on|off | via vpn|direct | net h3|h2 | 
 				[ "$(uget "main.$px")" = 1 ] || { echo "önce WARP'ı aç: kediray warp on" >&2; return 1; }
 				uci set "$CONF.main.warp_main=1"
 				x="WARP ana çıkış: açık (VPN sunucusu kullanılmaz; Direkt hariç her şey WARP'tan çıkar)"
-				[ "$(engine)" = mihomo ] && [ "$(uget main.warp_mq_net)" != h2 ] && x="$x · İpucu: SNI Bypass'ın WARP bağlantısını koruması için bağlantı türü TCP 443 (h2) olmalı"
+				[ "$(engine)" = mihomo ] && [ "$(uget main.warp_mq_net)" != h2 ] && x="$x · İpucu: SNI override ve SNI Bypass koruması için bağlantı türü TCP 443 (h2) olmalı"
+				[ "$(engine)" = xray ] && x="$x · Not: Xray WARP WireGuard (UDP 2408) kullanır; SNI override/SNI Bypass koruması mihomo (MASQUE TCP 443/h2) içindir"
 			else
 				uci -q delete "$CONF.main.warp_main"; x="WARP ana çıkış: kapalı"
 			fi

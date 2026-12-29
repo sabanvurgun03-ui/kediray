@@ -16,7 +16,7 @@ OpenWrt için Xray tabanlı VPN. LuCI arayüzü ve `kediray` komut satırı arac
 - **Bağlantıyı kes:** sunucudan ayrıl, VPN açık kalsın, trafik doğrudan çıksın
 - **VPN Ayırma:** uygulama bazında yol seçimi (VPN, doğrudan, WARP, parçalama)
 - **SNI Bypass (Zapret):** VPN Ayırma sayfasındaki kartla açılıp kapatılır (varsayılan açık); Direkt giden TLS/HTTP bağlantılarında DPI/SNI engelini nfqws + NFQUEUE ile aşar, VPN tüneline dokunmaz
-- **WARP ana çıkış (VPN sunucusuz):** WARP hesabı açıkken "Ana çıkış" seçilirse VPN sunucusu kullanılmaz; Direkt seçili olanlar dışındaki her şey Cloudflare WARP'tan çıkar (Xray'de WireGuard, mihomo'da MASQUE). SNI Bypass açıkken mihomo WARP bağlantısı (TCP 443/h2) da SNI engeline karşı korunur
+- **WARP ana çıkış (VPN sunucusuz):** WARP hesabı açıkken "Ana çıkış" seçilirse VPN sunucusu hiç kullanılmaz (otomatik seçim/yoklama yapılmaz); Direkt seçili olanlar dışındaki her şey Cloudflare WARP'tan çıkar (Xray'de WireGuard, mihomo'da MASQUE). SNI Bypass açıkken mihomo WARP bağlantısı (TCP 443/h2) da SNI engeline karşı korunur
 - **WARP ping optimizasyonu:** mihomo MASQUE SNI varsayılanı `cdn.openai.com` (operatör DPI whitelist'i; `kediray warp sni <ad|off>`), "En iyi adresi bul" / `kediray warp best` WARP uç noktalarına TCP 443 gecikmesini ölçüp en düşüğünü seçer; hız ayarı açıkken cubic + fq_codel, fastopen, notsent_lowat gibi gecikme sysctl'leri uygulanır
 - Trafik sayfası: bugün / bu hafta / bu ay kullanımı, kartları gizle ve sırala. VPN'siz, sade karşılığı ayrı bir uygulama olarak da var: [KediStat](https://github.com/sabanvurgun03-ui/kedistat)
 - Bant sekmesi: modem bant taraması ve akıllı bant seçimi (QModem gerekir)
@@ -142,7 +142,7 @@ Xray-based VPN for OpenWrt, with a LuCI interface and the `kediray` command-line
 - **Disconnect:** leave the server but keep the VPN on, traffic goes out directly
 - **Split routing:** per-app route (VPN, direct, WARP, fragmentation)
 - **SNI Bypass (Zapret):** toggled from the Split routing page (on by default); bypasses DPI/SNI blocking on Direct TLS/HTTP traffic with nfqws + NFQUEUE without touching the VPN tunnel
-- **WARP as main exit (no VPN server):** when WARP is enabled and "Main exit" is switched on, no VPN server is used; everything except Direct apps exits through Cloudflare WARP (WireGuard on Xray, MASQUE on mihomo). With SNI Bypass on, mihomo's WARP connection (TCP 443/h2) is protected against SNI blocking too
+- **WARP as main exit (no VPN server):** when WARP is enabled and "Main exit" is switched on, no VPN server is used at all (no auto selection or probing); everything except Direct apps exits through Cloudflare WARP (WireGuard on Xray, MASQUE on mihomo). With SNI Bypass on, mihomo's WARP connection (TCP 443/h2) is protected against SNI blocking too
 - **WARP ping optimisation:** mihomo MASQUE SNI defaults to `cdn.openai.com` (operator DPI whitelist; `kediray warp sni <name|off>`), "Find best address" / `kediray warp best` measures TCP 443 latency to WARP endpoints and picks the lowest; with speed tuning on, latency sysctls such as cubic + fq_codel, fastopen and notsent_lowat are applied
 - Traffic page: today / this week / this month usage, hide and reorder cards. A plain, VPN-free version is also available as a separate app: [KediStat](https://github.com/sabanvurgun03-ui/kedistat)
 - Band tab: modem band scan and smart band selection (needs QModem)
