@@ -364,6 +364,12 @@ const WARP_MAIN = on(opt('warp_main'), false) && WARP_ON;
 // SNI yazılmaz: mihomo Cloudflare'in kendi adını kullanır. h3 = UDP 443 (düşük gecikme), h2 = TCP 443 (UDP kesilen hat).
 const MQ_ON = on(opt('warp_mq'), false) && opt('warp_mq_key', '') != '' && opt('warp_mq_pub', '') != '' && opt('warp_mq_v4', '') != '';
 const MQ_MAIN = on(opt('warp_main'), false) && MQ_ON;
+// Etkin çekirdeğe göre WARP ana çıkış (nft katmanı da bilmeli) ve X28 rehberindeki HYBRID mod:
+// web (TCP 80/443) Direkt + Zapret/SNI Bypass; kalan TCP + tüm UDP WARP. `warp_hybrid` tanımsız/boş = açık.
+const ACORE = opt('core', 'xray');
+const WARP_MAIN_EFF = on(opt('warp_main'), false) && (ACORE == 'sing-box' ? false : (ACORE == 'mihomo' ? MQ_ON : WARP_ON));
+// SNI Bypass kapalıysa hybrid de kapalı kalır (web doğrudan korumasız kalmasın; her şey WARP'a döner).
+const HYBRID = WARP_MAIN_EFF && !DIRECT_RAW_DEAD && on(opt('sni_bypass'), true) && on(opt('warp_hybrid'), true);
 const RULES = map(filter(of('rule'), r => r.enabled != '0'), r => (DIRECT_DEAD && r.target == 'direct') ? { ...r, target: 'proxy' } : r);
 // Bildirim (FCM/APNs) direkt istisnası: direkt çıkış yokken kapalı (yoksa bildirimler hiç gelmez)
 const PUSH_FIX = on(opt('push_fix'), false) && !DIRECT_RAW_DEAD;
@@ -693,6 +699,9 @@ function nft() {
 		push(o, '\t\tiifname != ' + lanset + ' return');
 		push(o, '\t\tmeta l4proto != ' + protos + ' return');
 		push(o, '\t\tfib daddr type { local, broadcast, multicast } return');
+		// HYBRID (X28 rehberi): web TCP 80/443 çekirdeğe girmez, doğrudan hattan çıkar; SNI Bypass (nfqws/zapret) bu trafiği işler.
+		// Kalan TCP ve tüm UDP WARP'a gider. (Doğrudan hat yoksa DIRECT_RAW_DEAD nedeniyle HYBRID kapalıdır.)
+		if (HYBRID) push(o, '\t\tmeta l4proto tcp tcp dport { 80, 443 } return');
 		// Ağdan engellenen cihaz: yakalanmaz (yakalansa yönlendirme forward zincirini atlar ve engel işlemez)
 		if (length(dev.block.mac)) push(o, '\t\tether saddr @dev_block return');
 		if (length(dev.block.ip)) push(o, '\t\tip saddr @devip_block return');
@@ -817,6 +826,17 @@ function nft() {
 	// v2rayNG ve Xray'in kendi varsayılanı gibi reddedilir; ICMP yanıtı anında gider, tarayıcı beklemeden TCP'ye (tünele) geçer.
 	// Tüm modlarda (yerel ve kendi yapılandırma dahil): mihomo'nun REJECT'i UDP'yi ICMP'siz sessizce düşürür, uygulama TCP'ye geçmez
 	// (YouTube bildirim resimleri ytimg.com/ggpht.com QUIC'te takılıyordu; modemde ICMP reddiyle düzeldi).
+	// HYBRID: X28 rehberi gibi LAN'da QUIC (UDP 443) reddedilir; tarayıcı anında TCP'ye (web Direkt+Zapret ya da WARP) geçer.
+	if (HYBRID && on(opt('block_quic'), true)) {
+		push(o, '\tchain hybrid_quic {');
+		push(o, '\t\ttype filter hook forward priority filter - 6; policy accept;');
+		push(o, '\t\tmeta nfproto != ipv4 return');
+		push(o, '\t\tiifname != ' + lanset + ' return');
+		push(o, '\t\tfib daddr type { local, broadcast, multicast } return');
+		push(o, '\t\tip daddr @bypass4 return');
+		push(o, '\t\tudp dport 443 reject with icmpx type port-unreachable');
+		push(o, '\t}');
+	}
 	if (on(opt('block_quic'), true)) {
 		push(o, '\tchain quic_fwd {');
 		push(o, '\t\ttype filter hook forward priority filter - 5; policy accept;');

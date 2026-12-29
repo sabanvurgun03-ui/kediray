@@ -333,6 +333,12 @@ return view.extend({
 					h('button', { 'class': 'btn cbi-button' + (w.main ? '' : ' cbi-button-action'), 'click': ui.createHandlerFn(this, () => this.warpSet(['warp', 'main', w.main ? 'off' : 'on'])) }, w.main ? 'Kapat' : 'Aç')
 				])
 			]) : '',
+			w.main ? h('div', { 'class': 'ka-row' }, [
+				h('div', {}, [h('b', {}, 'Hybrid (web Direkt + Zapret)'), h('div', { 'class': 'ka-sub' }, 'Açıkken TCP 80/443 (web) doğrudan hattan SNI Bypass/zapret ile çıkar; kalan TCP ve tüm UDP WARP\'tan gider (X28 rehberi). QUIC (UDP 443) LAN\'da reddedilir. Kapatırsan her şey WARP\'tan gider.')]),
+				h('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap' }, [
+					h('button', { 'class': 'btn cbi-button' + (w.hybrid ? '' : ' cbi-button-action'), 'click': ui.createHandlerFn(this, () => this.warpSet(['warp', 'hybrid', w.hybrid ? 'off' : 'on'])) }, w.hybrid ? 'Kapat' : 'Aç')
+				])
+			]) : '',
 			reg ? h('div', { 'class': 'ka-row' }, [h('div', {}, ['WARP bağlantı yolu', w.main ? h('div', { 'class': 'ka-sub' }, 'Ana çıkış açıkken doğrudan hat kullanılır.') : '']), via]) : '',
 			reg && mq ? h('div', { 'class': 'ka-row' }, [h('div', {}, 'WARP bağlantı türü'), net]) : '',
 			reg && mq ? h('div', { 'class': 'ka-row' }, [

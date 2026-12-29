@@ -2097,21 +2097,22 @@ sni_down() {
 	return 0
 }
 sni_rules() { # $RUN/sni.nft üret (POSTNAT şeması: fw4 srcnat'tan sonra, gerçek WAN kaynak IP'siyle)
-	local wd el x wip="" wport="" wrule=""
+	local wd el x wip=""
 	wd=$(wan_dev)
 	[ -n "$wd" ] || return 1
 	printf '%s\n' "$wd" > "$RUN/sni.iface"
-	# WARP ana çıkış + mihomo MASQUE (TCP): WARP'ın Cloudflare TLS el sıkışması da (SNI) çekirdek işaretli olsa bile
-	# SNI Bypass'tan geçsin; operatör WARP'ı SNI'dan engelliyorsa fake/TTL/md5sig aşar. (Xray WireGuard UDP: SNI yok)
+	# X28 rehberi: WARP uç noktası zapret/DPI katmanından HARİÇ tutulur (endpoint trafiği skip setinde kalır).
+	# WARP'ın kendi TLS SNI'ı warp_mq_sni (cdn.openai.com) ile çözülür; nfqws'in sahte paketi WARP tünelinin ilk
+	# paketlerine karışmaz (el sıkışma/gecikme ve hız olumsuz etkilenmesin).
 	if [ "$(engine)" = mihomo ] && warp_main_eff; then
-		set -- $(warp_mq_addr); wip=$1; wport=$2
-		wrule="oifname \"$wd\" meta mark $MARK_CORE ip daddr $wip meta l4proto tcp th dport $wport ct original packets 1-6 meta mark set meta mark or 0x20000000 ct mark set ct mark or 0x40000000 queue num $SNI_QNUM bypass"
+		set -- $(warp_mq_addr); wip=$1
 	fi
 	el="0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4"
 	for x in $(cat "$RUN/server_ips" 2>/dev/null | tr ' ' '\n' | awk 'NF && !seen[$0]++'); do
 		case "$x" in 10.*|127.*|169.254.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|192.168.*|0.*|100.6[4-9].*|100.[7-9][0-9].*|100.1[01][0-9].*|100.12[0-7].*) continue ;; esac
 		el="$el, $x"
 	done
+	case "$wip" in ''|*[!0-9.]*) ;; *) case ", $el" in *", $wip"*) ;; *) el="$el, $wip" ;; esac ;; esac
 	{
 		echo 'table inet kediray_sni'
 		echo 'delete table inet kediray_sni'
@@ -2137,7 +2138,6 @@ sni_rules() { # $RUN/sni.nft üret (POSTNAT şeması: fw4 srcnat'tan sonra, ger�
 		echo '	}'
 		echo '	chain postnat {'
 		echo "		oifname \"$wd\" meta mark != $MARK_CORE meta mark != $MARK_TP meta mark != $MARK_TUN ip daddr != @exempt4 meta l4proto tcp th dport { 80, 443 } ct original packets 1-6 meta mark set meta mark or 0x20000000 ct mark set ct mark or 0x40000000 queue num $SNI_QNUM bypass"
-		[ -n "$wip" ] && echo "		$wrule"
 		echo '	}'
 		echo '}'
 	} > "$RUN/sni.nft"
@@ -4145,6 +4145,15 @@ cmd_warp() { # register | on | off | main on|off | via vpn|direct | net h3|h2 | 
 			fi
 			uci commit "$CONF"
 			echo "$x"; warp_after_apply; return $? ;;
+		hybrid)
+			# X28 rehberi hybrid modu: web TCP 80/443 Direkt + Zapret/SNI Bypass, kalan TCP + tüm UDP WARP
+			case "$2" in on|off) ;; *) echo "kullanım: kediray warp hybrid on|off" >&2; return 1 ;; esac
+			if [ "$2" = on ]; then
+				uci -q delete "$CONF.main.warp_hybrid"; x="Hybrid açık: web (TCP 80/443) Direkt + Zapret/SNI Bypass, kalan trafik WARP"
+			else
+				uci set "$CONF.main.warp_hybrid=0"; x="Hybrid kapalı: her şey WARP üzerinden"
+			fi
+			uci commit "$CONF"; echo "$x"; warp_after_apply; return $? ;;
 		via)
 			case "$2" in vpn|direct) ;; *) echo "kullanım: kediray warp via vpn|direct" >&2; return 1 ;; esac
 			uci set "$CONF.main.${px}_via=$2"; uci commit "$CONF"
@@ -4154,23 +4163,24 @@ cmd_warp() { # register | on | off | main on|off | via vpn|direct | net h3|h2 | 
 			uci -q delete "$CONF.main.warp_main"
 			uci commit "$CONF"; echo "WARP hesabı silindi"; warp_after_apply; return $? ;;
 		status|"")
-			local reg=0 en=0 via net main=0 canmain=1 sni=""
+			local reg=0 en=0 via net main=0 canmain=1 sni="" hyb=false
 			[ -n "$(uget "main.${px}_key")" ] && reg=1
 			[ "$(uget "main.$px")" = 1 ] && en=1
 			[ "$(engine)" = sing-box ] && canmain=0
 			[ "$(uget main.warp_main)" = 1 ] && [ $reg = 1 ] && [ $en = 1 ] && [ $canmain = 1 ] && main=1
+			[ $main = 1 ] && [ "$(uget main.sni_bypass)" != 0 ] && [ "$(uget main.warp_hybrid)" != 0 ] && hyb=true
 			via=$(uget "main.${px}_via"); [ -n "$via" ] || { [ "$px" = warp_mq ] && via=direct || via=vpn; }
 			[ $main = 1 ] && via=direct   # ana çıkışta yol her zaman doğrudan hat
 			net=wg; [ "$px" = warp_mq ] && { net=$(uget main.warp_mq_net); [ -n "$net" ] || net=h3; }
 			# Etkin SNI (yalnız mihomo MASQUE): boş = cdn.openai.com (X28 rehberi), off/auto = Cloudflare'in kendi adı
 			if [ "$px" = warp_mq ]; then sni=$(uget main.warp_mq_sni); case "$sni" in off|auto) sni="" ;; "") sni=cdn.openai.com ;; esac; fi
 			if [ "$2" = --json ] || [ "$1" = "--json" ]; then
-				printf '{"registered":%s,"enabled":%s,"via":"%s","net":"%s","addr":"%s","addr_def":"%s","main":%s,"can_main":%s,"sni":"%s","sni_def":"cdn.openai.com"}\n' "$([ $reg = 1 ] && echo true || echo false)" "$([ $en = 1 ] && echo true || echo false)" "$via" "$net" "$(uget main.warp_mq_addr)" "$([ "$net" = h2 ] && echo 162.159.199.4 || { uget main.warp_mq_ep || echo 162.159.198.1; }):443" "$([ $main = 1 ] && echo true || echo false)" "$([ $canmain = 1 ] && echo true || echo false)" "${sni:-off}"
+				printf '{"registered":%s,"enabled":%s,"via":"%s","net":"%s","addr":"%s","addr_def":"%s","main":%s,"can_main":%s,"sni":"%s","sni_def":"cdn.openai.com","hybrid":%s}\n' "$([ $reg = 1 ] && echo true || echo false)" "$([ $en = 1 ] && echo true || echo false)" "$via" "$net" "$(uget main.warp_mq_addr)" "$([ "$net" = h2 ] && echo 162.159.199.4 || { uget main.warp_mq_ep || echo 162.159.198.1; }):443" "$([ $main = 1 ] && echo true || echo false)" "$([ $canmain = 1 ] && echo true || echo false)" "${sni:-off}" "$hyb"
 			else
-				echo "WARP: $([ $reg = 1 ] && echo kayıtlı || echo kayıtsız), $([ $en = 1 ] && echo açık || echo kapalı), yol: $via$([ $main = 1 ] && echo ' · ana çıkış (VPN sunucusuz)')"
+				echo "WARP: $([ $reg = 1 ] && echo kayıtlı || echo kayıtsız), $([ $en = 1 ] && echo açık || echo kapalı), yol: $via$([ $main = 1 ] && echo ' · ana çıkış (VPN sunucusuz)')$([ $hyb = true ] && echo ' · hybrid (web Direkt+Zapret)')"
 			fi
 			return 0 ;;
-		*) echo "kullanım: kediray warp register|on|off|main on|off|via vpn|direct|net h3|h2|addr <ip[:port]>|auto|sni <ad|auto|off>|best|test|status|forget" >&2; return 1 ;;
+		*) echo "kullanım: kediray warp register|on|off|main on|off|hybrid on|off|via vpn|direct|net h3|h2|addr <ip[:port]>|auto|sni <ad|auto|off>|best|test|status|forget" >&2; return 1 ;;
 	esac
 }
 
@@ -4195,15 +4205,18 @@ cmd_device() { # <mac> <vpn|direct|default> [ad]
 }
 
 # ---------- trafik sayaçları ----------
-wan_dev() {
-	local net="" dev="" f="$RUN/wan_dev"
-	[ -s "$f" ] && [ -d "/sys/class/net/$(cat "$f")" ] && { cat "$f"; return 0; }
+wan_dev() { # aktif WAN arayüzü — X28 rehberi §7: ccmni1→ccmni2 gibi değişimde eski arayüz önbellekte kalmamalı
+	local net="" dev="" rdev="" f="$RUN/wan_dev"
 	if [ -f /lib/functions/network.sh ]; then
 		. /lib/functions/network.sh
 		network_flush_cache 2>/dev/null
 		network_find_wan net 2>/dev/null && network_get_device dev "$net" 2>/dev/null
 	fi
-	[ -n "$dev" ] || dev=$(ip -4 route show default 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit } }')
+	# Çekirdeğin ana tablosundaki güncel varsayılan rota (hücresel ccmni* değişimini anında yansıtır) netifd adına göre önceliklidir
+	rdev=$(ip -4 route show default 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit } }')
+	[ -n "$rdev" ] && dev="$rdev"
+	# ikisi de yoksa eski önbellek (arayüz hâlâ sistemdeyse) son çare
+	[ -n "$dev" ] || { [ -s "$f" ] && [ -d "/sys/class/net/$(cat "$f")" ] && dev=$(cat "$f"); }
 	[ -n "$dev" ] && { mkdir -p "$RUN"; echo "$dev" > "$f"; }
 	echo "$dev"
 }
@@ -4643,9 +4656,9 @@ cmd_watchdog() {
 	fi
 	dns_guard
 	band_tick
-	# SNI Bypass: nfqws düşmüş ya da nftables tablosu silinmişse geri kur (bağımlılıklar hazırsa)
-	if running && [ -f "$RUN/fw" ] && sni_on && [ "$(capture_eff)" != own ] && [ -x "$SNI_BIN" ] && [ "$(cat "$RUN/sni.kmod" 2>/dev/null)" = 1 ] && ! sni_active; then
-		sni_up || true
+	# SNI Bypass: nfqws düşmüş, nftables tablosu silinmiş ya da WAN arayüzü değişmişse (ccmni1→ccmni2) kuralları yenile
+	if running && [ -f "$RUN/fw" ] && sni_on && [ "$(capture_eff)" != own ] && [ -x "$SNI_BIN" ] && [ "$(cat "$RUN/sni.kmod" 2>/dev/null)" = 1 ]; then
+		if ! sni_active || [ "$(cat "$RUN/sni.iface" 2>/dev/null)" != "$(wan_dev)" ]; then sni_up || true; fi
 	fi
 	running && { direct_watch; mvpn_watch; devip_watch; }
 	iv=$(uget main.sub_interval); iv=${iv:-0}
@@ -4931,6 +4944,7 @@ KediRay - OpenWrt Xray VPN yöneticisi
   kediray autodirect on|off          Direkt çıkış yokken "direkt" seçilenleri otomatik VPN'e çevir (on) ya da seçime hep uy (off)
   kediray warp register|on|off|test  Cloudflare WARP hesabı ve testi (bağlanılan şehir, ping); via direct|vpn, net h3|h2, addr <ip[:port]>|auto, sni <ad|auto|off>, best (mihomo)
   kediray warp main on|off            WARP ana çıkış: VPN sunucusu kullanılmaz, Direkt hariç her şey WARP'tan çıkar
+  kediray warp hybrid on|off          Hybrid (X28): web TCP 80/443 Direkt + Zapret/SNI Bypass, kalan TCP + tüm UDP WARP (varsayılan açık)
   kediray snibypass on|off|status [--json]|install   SNI Bypass (Zapret nfqws): Direkt giden TLS/HTTP'de DPI/SNI atlatma (varsayılan açık)
   kediray engines                    VPN motorları ve durumları (JSON)
   kediray engine <ad> start|stop     Motoru başlat/durdur (aynı anda yalnızca biri çalışır)
