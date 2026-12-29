@@ -2077,7 +2077,8 @@ sni_pid() { # çalışan nfqws sürecimizin PID'i
 	p=$(cat "$RUN/sni.pid" 2>/dev/null)
 	case "$p" in ''|*[!0-9]*) return 1 ;; esac
 	kill -0 "$p" 2>/dev/null || return 1
-	grep -qa nfqws "/proc/$p/cmdline" 2>/dev/null || return 1
+	# BusyBox grep -a desteklemez (sessizce hata verir, nfqws çalışıyor olsa da "başlatılamadı" sanılırdı); cmdline'ı tr ile metne çevir
+	tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | grep -q nfqws || return 1
 	echo "$p"
 }
 sni_active() { local p; p=$(sni_pid) || return 1; nft list table inet kediray_sni >/dev/null 2>&1; }
@@ -2157,8 +2158,9 @@ sni_up() { # SNI katmanını başlat (VPN kuralları uygulandıktan sonra)
 	[ -n "$opt" ] || opt="--filter-tcp=80,443 --dpi-desync=fake --dpi-desync-ttl=3 --dpi-desync-fooling=md5sig"
 	: > "$RUN/sni.log"
 	# shellcheck disable=SC2086
-	# exec 1000>&-: procd kilidi (fd 1000) nfqws'e devralınmasın; yoksa /etc/init.d/kediray stop/restart procd_lock'ta kilitlenir
-	( $(command -v setsid) sh -c 'echo $$ > "$1"; shift; exec 1000>&- 2>/dev/null; exec "$@"' sh "$RUN/sni.pid" "$bin" --qnum="$SNI_QNUM" --dpi-desync-fwmark=0x40000000 $opt >>"$RUN/sni.log" 2>&1 </dev/null & )
+	# fd 1000: procd kilidi nfqws'e devralınmasın (yoksa stop/restart kilitlenir). Kapatma yalnız o komuta özel olsun;
+	# 2>/dev/null kalıcı olmasın ki nfqws'in hata satırları sni.log'a yazılsın.
+	( $(command -v setsid) sh -c 'echo $$ > "$1"; shift; { exec 1000>&-; } 2>/dev/null; exec "$@"' sh "$RUN/sni.pid" "$bin" --qnum="$SNI_QNUM" --dpi-desync-fwmark=0x40000000 $opt >>"$RUN/sni.log" 2>&1 </dev/null & )
 	while [ $i -lt 10 ]; do p=$(cat "$RUN/sni.pid" 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null && break; i=$((i + 1)); sleep 0.1 2>/dev/null || sleep 1; done
 	if ! sni_pid >/dev/null; then sni_down; sayerr "SNI bypass: nfqws başlatılamadı ($(tail -n1 "$RUN/sni.log" 2>/dev/null))"; return 1; fi
 	if ! nft -f "$RUN/sni.nft"; then sni_down; sayerr "SNI bypass: nftables kuralları yüklenemedi"; return 1; fi
