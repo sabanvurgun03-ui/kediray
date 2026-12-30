@@ -6,6 +6,8 @@ Düğüm: `package/kediray/files/usr/bin/kediray` (shell), `.../usr/share/kedira
 ## Çalışma kuralları
 - Cevaplar kısa; dosya yolunu tam yaz; sürümü kendin artır (`VERSION`; kurulum başlığı KR_VERSION ile senkron kalır).
 - Teslimde her zaman `/tmp/claude-0/out/kediray/kediray-install.sh` gönder.
+- Her değişiklikten sonra kullanıcının masaüstündeki `C:\Users\Şaban\Desktop\KEDIRAY-GECMIS.md` belgesini de güncelle (sürüm tablosu, sorun/çözüm, doğrulama, Ek A günlüğü, Ek B git kaydı). Bilgisayar bağlı değilse dosyayı gönder, bağlanınca yaz.
+- Yalnız belge değiştiren commit'i tek başına gönderme: aynı sürümde yeni commit modemde "güncelleme var" gösterir (`upd_rev`); sonraki kod değişikliğiyle birlikte gönder.
 - Tahmin etme, araştır ve kaynak göster; karar veremezsen sor. İş bitince `/compact` hatırlat.
 - Bulutta ucode hazır gelmez ama kaynaktan derlenir (github.com/jow-/ucode, `libjson-c-dev` + cmake, UBUS/UCI/RTNL/NL80211/ULOOP kapalı); `ucode -L '<b>/*.so' traffic.uc report` böyle denenebilir (`KR_RUN` ile sahte veri). nft kuralları bulutta `apt-get install nftables iproute2` + `unshare -rnm` ile yalıtılmış ağ alanında denenebilir.
 
