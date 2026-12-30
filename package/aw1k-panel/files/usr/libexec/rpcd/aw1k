@@ -10,7 +10,7 @@ aw1k_wandev() {
 }
 case "$1" in
 list)
-    echo '{ "usage": {}, "kediray": {}, "kediray_ctl": { "action": "str" }, "kediray_devices": {}, "wifi_clients": {}, "guest_get": {}, "guest_set": { "enabled": true, "ssid": "str", "key": "str" }, "wan_info": {}, "bandpw_write": { "pw": "str" }, "sms_rules": {}, "sms_delete": { "index": "str" }, "sms_rules_set": { "rules": "str" }, "sms_filter_run": { "mode": "str" }, "speedtest_start": {}, "speedtest_status": {}, "speedtest_stop": {}, "kediray_device": { "mac": "str", "mode": "str", "name": "str" } }'
+    echo '{ "usage": {}, "kediray": {}, "kediray_ctl": { "action": "str" }, "kediray_devices": {}, "wifi_clients": {}, "guest_get": {}, "guest_set": { "enabled": true, "ssid": "str", "key": "str" }, "wan_info": {}, "bandpw_write": { "pw": "str" }, "sms_rules": {}, "sms_delete": { "index": "str" }, "sms_send": { "number": "str", "text": "str" }, "sms_rules_set": { "rules": "str" }, "sms_filter_run": { "mode": "str" }, "speedtest_start": {}, "speedtest_status": {}, "speedtest_stop": {}, "kediray_device": { "mac": "str", "mode": "str", "name": "str" } }'
     ;;
 call)
     case "$2" in
@@ -203,6 +203,17 @@ call)
         case "$out" in
         "{"*) printf '%s' "$out" ;;
         *) printf '{"ok":false,"error":"Silme çalışmadı"}' ;;
+        esac
+        ;;
+    sms_send)
+        # SMS gönderir (aw1k-smssend: sms_tool_q); qmodem'in send_sms'i numarayı ve metni boş gönderiyor
+        read -r input
+        num=$(echo "$input" | jsonfilter -e '@.number')
+        text=$(echo "$input" | jsonfilter -e '@.text')
+        out=$(/usr/bin/aw1k-smssend "$num" "$text" 2>/dev/null)
+        case "$out" in
+        "{"*) printf '%s' "$out" ;;
+        *) printf '{"ok":false,"error":"Gönderme çalışmadı"}' ;;
         esac
         ;;
     speedtest_start)

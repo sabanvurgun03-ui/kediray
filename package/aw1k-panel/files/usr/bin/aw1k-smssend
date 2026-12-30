@@ -1,0 +1,44 @@
+#!/bin/sh
+# aw1k-smssend <numara> <metin>: SMS gönderir ve sonucu JSON yazar.
+# qmodem'in send_sms ubus komutu girdiyi iki kez okuyor (rpcd/qmodem: "read -r input"); ikincisi boş kaldığı için
+# numara ve metin gitmiyor, yine de "status 1" dönebiliyor. Bu yüzden sms_tool_q doğrudan çalıştırılır.
+# Başarı = modemin +CMGS yanıtı ("sms sent sucessfully"). Çıkış kodu tek başına yetmez: araç yalnız "OK" görünce de 0 döner.
+fail() { printf '{"ok":false,"error":"%s"}\n' "$1"; exit 1; }
+
+num=$1 text=$2
+case "$num" in ''|*[!0-9]*) fail "Numara geçersiz" ;; esac
+[ ${#num} -ge 3 ] && [ ${#num} -le 15 ] || fail "Numara geçersiz"
+[ -n "$text" ] || fail "Mesaj boş"
+[ ${#text} -le 160 ] || fail "Mesaj 160 karakterden uzun"
+
+tool=
+for t in sms_tool_q sms_tool; do command -v $t >/dev/null 2>&1 && { tool=$t; break; }; done
+[ -n "$tool" ] || fail "Modemde sms_tool kurulu değil"
+
+sec=$(uci -q show qmodem | sed -n 's/^qmodem\.\([^.=]*\)=modem-device$/\1/p' | head -n1)
+port=$(uci -q get "qmodem.$sec.sms_at_port")
+[ -n "$port" ] || port=$(uci -q get "qmodem.$sec.at_port")
+[ -n "$port" ] && [ -c "$port" ] || fail "SMS portu bulunamadı"
+
+# qmodem'in at() kilidi: gönderirken başka AT komutu araya girmesin. 10 sn'de alınamazsa gönderilmez.
+if command -v flock >/dev/null 2>&1; then
+    mkdir -p /var/lock
+    exec 6>"/var/lock/qmodem-at-$(printf '%s' "$port" | tr -c 'A-Za-z0-9_' '_').lock"
+    i=0
+    until flock -n 6; do
+        i=$((i + 1))
+        [ $i -le 10 ] || fail "Modem meşgul, biraz sonra yeniden dene"
+        sleep 1
+    done
+fi
+
+T=""; command -v timeout >/dev/null 2>&1 && T="timeout 15"
+out=$($T $tool -d "$port" send "$num" "$text" 2>&1 6>&-)
+case "$out" in
+*"sms sent"*) printf '{"ok":true,"port":"%s"}\n' "$port" ;;
+*"not sent, code:"*)
+    code=$(printf '%s\n' "$out" | sed -n 's/.*not sent, code: *\([0-9]*\).*/\1/p' | head -n1)
+    fail "Şebeke ya da SIM reddetti (CMS $code)" ;;
+*"command error"*) fail "Modem komutu reddetti" ;;
+*) fail "Modem onay vermedi, SMS gitmemiş olabilir" ;;
+esac

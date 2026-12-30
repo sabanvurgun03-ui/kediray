@@ -45,6 +45,7 @@
                     "sms_rules_set",
                     "sms_filter_run",
                     "sms_delete",
+                    "sms_send",
                     "speedtest_start",
                     "speedtest_status",
                     "speedtest_stop"
