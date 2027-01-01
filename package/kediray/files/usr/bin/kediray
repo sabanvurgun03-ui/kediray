@@ -4295,10 +4295,21 @@ cmd_stats() { # panel: canlı sayaçlar + bugün/hafta/ay/30 gün
 	( traffic_env; ucode "$SHARE/traffic.uc" report )
 }
 
+traffic_reset() { # tüm trafik verisini siler; o anda çalışan örnekleme eski veriyi geri yazarsa yeniden dener
+	local i r
+	for i in 1 2 3; do
+		r=$( traffic_env; ucode "$SHARE/traffic.uc" reset 2>/dev/null )
+		case "$r" in "ok "*) ;; *) continue ;; esac
+		sleep 1
+		grep -q "\"reset\": *${r#ok }[^0-9]" "$RUN/traffic.json" 2>/dev/null && { echo ok; return 0; }
+	done
+	echo "sıfırlanamadı"; return 1
+}
 cmd_traffic() { # sample|save|restore|reset|report
 	case "$1" in
 		sample) traffic_sample "$2" ;;
-		save|restore|reset) ucode "$SHARE/traffic.uc" "$1" ;;
+		save|restore) ucode "$SHARE/traffic.uc" "$1" ;;
+		reset) traffic_reset ;;
 		*) cmd_stats ;;
 	esac
 }

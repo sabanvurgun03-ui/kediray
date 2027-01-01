@@ -133,7 +133,19 @@ if (CMD == 'restore') {
 	print('ok\n');
 	exit(0);
 }
-if (CMD == 'reset') { fs.unlink(RAMF); fs.unlink(FLASHF); print('ok\n'); exit(0); }
+if (CMD == 'reset') {
+	// Tüm veriyi siler ve şimdiki sayaçları başlangıç kabul eder (sayaçlar modem açılışından beri birikir: başlangıç yazılmazsa
+	// o birikim sıfırlamadan hemen sonra bugüne eklenirdi). Ortamda sayaçlar gerekir. reset = sıfırlama anı.
+	let o = load(), c = fixc(cur(), o.last), cd = readdev();
+	let s = { days: {}, dev: {}, sess: { vr: 0, vt: 0, dr: 0, dt: 0 }, last: c, reset: c.t, saved: c.t };
+	s.days[dkey(c.t)] = { vr: 0, vt: 0, dr: 0, dt: 0 };
+	let keep = (ip, last) => { let e = o.dev[ip] ?? {}; s.dev[ip] = { days: {}, last: last, name: e.name ?? '', mac: e.mac ?? '', seen: c.t }; };
+	for (let ip, e in o.dev) if (e.last) keep(ip, e.last);
+	for (let ip, v in cd) keep(ip, { rx: n(v.rx), tx: n(v.tx) });
+	fs.mkdir(RUN); writej(RAMF, s); writej(FLASHF, s);
+	print('ok ' + c.t + '\n');
+	exit(0);
+}
 
 if (CMD == 'report') {
 	let s = load(), c = fixc(cur(), s.last), live = delta(s, c) ?? { vr: 0, vt: 0, dr: 0, dt: 0 };
