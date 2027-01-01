@@ -784,6 +784,8 @@ const DICT = {
 	"Ortalama": ["Average", "Moyenne"],
 	"Saatlik ortalama": ["Hourly average", "Moyenne horaire"],
 	"Bu ay": ["This month", "Ce mois"],
+	"Son 1 yıl": ["Last 12 months", "12 derniers mois"],
+	"Kayıt başlangıcı": ["Recorded since", "Enregistré depuis le"],
 	"Bu hafta": ["This week", "Cette semaine"],
 	"Bu ay ortalama": ["This month's average", "Moyenne du mois"],
 	"Bu ay: ": ["This month: ", "Ce mois : "],

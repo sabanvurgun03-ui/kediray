@@ -1414,7 +1414,7 @@ return view.extend({
 	   vr/vt = VPN indirme/yükleme (tünelin dış baytları), dr/dt = Direkt = WAN toplamı − VPN. */
 	/* Düzen: hangi bölüm görünsün, hangi sırada, hangi dönem satırları. Tarayıcıda saklanır. */
 	secTitles: { live: 'Şu an + toplamlar', periods: 'Toplam', devs: 'Cihaz bazında trafik', chart: 'Ortalama' },
-	rowTitles: { today: 'Bugün', yesterday: 'Dün', week: 'Bu hafta', month: 'Bu ay', total: 'Toplam' },
+	rowTitles: { today: 'Bugün', yesterday: 'Dün', week: 'Bu hafta', month: 'Bu ay', year: 'Son 1 yıl', total: 'Toplam' },
 	loadLayout() {
 		const def = { order: ['live', 'periods', 'devs', 'chart'], hide: {}, hideRows: {} };
 		try {
@@ -1699,7 +1699,7 @@ return view.extend({
 		lb.uV.textContent = fmtRate(r.vu); lb.uD.textContent = fmtRate(r.du);
 	},
 
-	/* Dönem kutuları (Bugün/Dün/Bu hafta/Bu ay/Toplam): VPN/Direkt ya da İndirme/Yükleme görünümü */
+	/* Dönem kutuları (Bugün/Dün/Bu hafta/Bu ay/Son 1 yıl/Toplam): VPN/Direkt ya da İndirme/Yükleme görünümü */
 	perMode() { return this.pm || 'io'; },   // her açılışta İndirme / Yükleme
 	buildPerSeg() {
 		const btns = {};
@@ -1710,7 +1710,7 @@ return view.extend({
 		return el;
 	},
 	renderPeriods(s) {
-		const allRows = [['today', 'Bugün', s.today], ['yesterday', 'Dün', s.yesterday], ['week', 'Bu hafta', s.week], ['month', 'Bu ay', s.month], ['total', 'Toplam', s.total]];
+		const allRows = [['today', 'Bugün', s.today], ['yesterday', 'Dün', s.yesterday], ['week', 'Bu hafta', s.week], ['month', 'Bu ay', s.month], ...(s.year ? [['year', 'Son 1 yıl', s.year]] : []), ['total', 'Toplam', s.total]];
 		const rows = allRows.filter(x => !this.layoutCfg.hideRows[x[0]]).map(x => [x[1], x[2], x[0]]);
 		// Dönem karşılaştırması (yalnızca son 30 günlük kovalardan): bugün→dün, dün→önceki gün, bu hafta→geçen hafta aynı süre
 		const dd = s.days || [], tot = x => x.vr + x.vt + x.dr + x.dt, nd = dd.length;
@@ -1735,6 +1735,8 @@ return view.extend({
 				h('div', { 'class': 'krl-sub', 'style': 'margin-top:0' }, [h('i', { 'class': M.cb }), M.b + ' ' + fmtBytes(dir)]),
 				h('div', { 'class': 'krl-bar' }, [h('span', { 'class': M.ca, 'style': 'width:' + (all > 0 ? pv : 0) + '%' }), h('span', { 'class': M.cb, 'style': 'width:' + (all > 0 ? 100 - pv : 0) + '%' })]),
 				(() => {
+					// Kayıt bir yıldan yeniyse hangi günden beri sayıldığı yazar
+					if (key === 'year' && !b.full && b.from) return h('div', { 'class': 'krl-sub krl-cmp' }, [h('span', {}, 'Kayıt başlangıcı'), ' ' + b.from.split('-').reverse().join('.')]);
 					const nt = notes[key];
 					if (!nt) return '';
 					if (nt.d === 0) return h('div', { 'class': 'krl-sub krl-cmp' }, nt.t);

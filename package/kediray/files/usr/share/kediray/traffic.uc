@@ -101,9 +101,9 @@ if (CMD == 'sample') {
 	if (x) add(s.sess, x);
 	s.last = c;
 	devsample(s, c);
-	// 100 günden eski günlük kovaları ay toplamına (s.months) katıp at: aylık görünüm ve genel toplam kaybolmaz
+	// 400 günden eski günlük kovaları ("Son 1 yıl" gün gün hesaplanır) ay toplamına (s.months) katıp at: aylık görünüm ve genel toplam kaybolmaz
 	let ks = sort(keys(s.days));
-	while (length(ks) > 100) {
+	while (length(ks) > 400) {
 		let k = shift(ks), mk = substr(k, 0, 7);
 		s.months ??= {};
 		s.months[mk] ??= {};
@@ -142,7 +142,7 @@ if (CMD == 'report') {
 	let sum = (from) => {
 		let t = { vr: 0, vt: 0, dr: 0, dt: 0 };
 		for (let k, v in s.days) if (k >= from && k <= today) add(t, day(k));
-		if (from == '0000-00-00')   // genel toplam: 100 günden eski, aylara katılmış kısım da dahil
+		if (from == '0000-00-00')   // genel toplam: 400 günden eski, aylara katılmış kısım da dahil
 			for (let mk, mv in (s.months ?? {})) add(t, { vr: n(mv.vr), vt: n(mv.vt), dr: n(mv.dr), dt: n(mv.dt) });
 		add(t, live);   // son örneklemeden bu yana (henüz kovaya yazılmamış) kısım
 		return t;
@@ -161,7 +161,16 @@ if (CMD == 'report') {
 		push(hist, { day: k, ...v });
 	}
 	let first = sort(keys(s.days))[0];
-	// aylık görünüm: son 12 ay (günlük kovalar + 100 günden eski ay toplamları); nd = o ayda geçen gün sayısı (ortalama için)
+	// son 1 yıl: bugün dahil son 12 ay. Eski sürümün aya çevirdiği günler yalnız tamamı pencerenin içindeki aylarda sayılır.
+	// from = sayılan ilk gün, full = kayıt pencerenin başını kapsıyor
+	let yfrom = dkey(timelocal({ year: lt.year - 1, mon: lt.mon, mday: lt.mday + 1, hour: 12, min: 0, sec: 0, isdst: -1 }));
+	let year = { vr: 0, vt: 0, dr: 0, dt: 0 }, ystart = today;
+	for (let k, v in s.days) if (k >= yfrom && k <= today) { add(year, day(k)); if (k < ystart) ystart = k; }
+	for (let mk, mv in (s.months ?? {})) if (mk + '-01' >= yfrom && mk + '-01' <= today) { add(year, { vr: n(mv.vr), vt: n(mv.vt), dr: n(mv.dr), dt: n(mv.dt) }); if (mk + '-01' < ystart) ystart = mk + '-01'; }
+	let yfull = ystart <= yfrom;
+	for (let k in keys(s.days)) if (k <= yfrom) yfull = true;
+	add(year, live);
+	// aylık görünüm: son 12 ay (günlük kovalar + 400 günden eski ay toplamları); nd = o ayda geçen gün sayısı (ortalama için)
 	let ym = sprintf('%04d-%02d', lt.year, lt.mon);
 	let dim = (y, m) => (m == 2 ? ((y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)) ? 29 : 28) : [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1]);
 	let mm = {};
@@ -242,7 +251,7 @@ if (CMD == 'report') {
 
 	print(sprintf('%J\n', {
 		t: c.t, counters: c, today: t_today, yesterday: day(yest), week: sum(week), month: sum(month),
-		total: sum('0000-00-00'), since: first, days: hist, months: months, devices: devs, others: others,
+		total: sum('0000-00-00'), since: first, year: { ...year, from: ystart, full: yfull }, days: hist, months: months, devices: devs, others: others,
 		session: sess, uptime: upt
 	}));
 	exit(0);
