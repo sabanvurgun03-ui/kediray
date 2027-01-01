@@ -3,6 +3,7 @@
 'require view.kediray.i18n as i18n';
 'require view.kediray.conns as conns';
 'require fs';
+'require rpc';
 'require ui';
 'require poll';
 'require dom';
@@ -24,6 +25,15 @@ function h(tag, attrs, children) {
 
 const CLI = '/usr/bin/kediray';
 
+/* Yedeği modeme parça parça yazar: uhttpd tek ubus isteğinde en çok 64 KB alır (uhttpd ubus.c UH_UBUS_MAX_POST_SIZE) */
+const fileWrite = rpc.declare({ object: 'file', method: 'write', params: ['path', 'data', 'append', 'mode'] });
+function writeBig(path, text) {
+	const t = text.replace(/[\u0080-\uffff]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4)), N = 24000;
+	let p = Promise.resolve();
+	for (let i = 0; i < t.length; i += N)
+		p = p.then(() => fileWrite(path, t.slice(i, i + N), i > 0, 384)).then(r => { if (typeof r === 'number' && r) throw new Error('write ' + r); });
+	return p;
+}
 function run(args) {
 	return fs.exec(CLI, args).catch(e => ({ code: 1, stdout: '', stderr: String(e) }));
 }
@@ -1768,10 +1778,46 @@ return view.extend({
 			setTimeout(() => { yes.disabled = false; }, 1500);
 		};
 		ui.showModal('Verileri sıfırla', [
-			h('p', {}, 'Bugün, dün, hafta, ay, son 1 yıl, toplam ve cihaz verilerinin hepsi silinecek; sayım şimdi sıfırdan başlar.'),
+			h('p', {}, 'Bugün, dün, hafta, ay, son 1 yıl, toplam ve cihaz verilerinin hepsi silinecek; sayım şimdi sıfırdan başlar. Saklamak istersen önce yedek indir.'),
 			h('div', { 'class': 'right' }, [h('button', { 'class': 'btn cbi-button', 'click': ui.hideModal }, 'Vazgeç'), ' ',
 				h('button', { 'class': 'btn cbi-button cbi-button-negative', 'click': step2 }, 'Devam et')])
 		]);
+	},
+
+	/* Trafik verisini dosyaya indir / dosyadan geri yükle (KediStat'taki Yedekleme ile aynı) */
+	trafficBackup() {
+		const fail = () => this.note('Yedek alınamadı', 'error');
+		return fs.exec(CLI, ['traffic', 'save']).then(() => fs.exec(CLI, ['traffic', 'backup'])).then(r => {
+			let b = null; try { b = JSON.parse(r.stdout || ''); } catch (e) {}   // yarım gelen çıktı yedek sayılmaz
+			if (!b || b.kediray_traffic_backup !== 1) return fail();
+			const d = new Date(), p2 = x => (x < 10 ? '0' : '') + x, a = document.createElement('a');
+			a.href = URL.createObjectURL(new Blob([JSON.stringify(b)], { type: 'application/json' }));
+			a.download = 'kediray-trafik-yedek-' + d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + '.json';
+			document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+		}).catch(fail);
+	},
+	trafficRestore(f) {
+		const bad = () => this.note('Geçersiz yedek dosyası: KediRay trafik yedeği değil.', 'error');
+		if (!f) return;
+		if (f.size > 2097152) return bad();
+		const rd = new FileReader();
+		rd.onload = () => {
+			let b = null; try { b = JSON.parse(String(rd.result)); } catch (e) {}
+			if (!b || b.kediray_traffic_backup !== 1) return bad();
+			ui.showModal('Yedekten geri yükle', [
+				h('p', {}, 'Şimdiki trafik verilerinin yerine yedekteki veriler yazılacak. Devam edilsin mi?'),
+				h('p', {}, h('b', {}, f.name)),
+				h('div', { 'class': 'right' }, [h('button', { 'class': 'btn cbi-button', 'click': ui.hideModal }, 'Vazgeç'), ' ',
+					h('button', { 'class': 'btn cbi-button cbi-button-action', 'click': () => {
+						ui.showModal(null, [h('p', { 'class': 'spinning' }, 'Geri yükleniyor…')]);
+						writeBig('/tmp/kediray-traffic.json', JSON.stringify(b)).then(() => fs.exec(CLI, ['traffic', 'restore-file'])).then(r => {
+							if ((r.stdout || '').trim() !== 'ok') throw new Error('restore');
+							location.reload();
+						}).catch(() => { ui.hideModal(); this.note('Geri yüklenemedi. KediRay yeni güncellendiyse oturumu kapatıp yeniden gir.', 'error'); });
+					} }, 'Geri yükle')])
+			]);
+		};
+		rd.readAsText(f);
 	},
 
 	renderTraffic(s) {
@@ -1824,11 +1870,17 @@ return view.extend({
 			this.layoutCfg = this.loadLayout();
 			this.editing = false;
 			this.layout();
+			const file = h('input', { 'type': 'file', 'accept': '.json,application/json', 'style': 'display:none', 'change': ev => this.trafficRestore(ev.target.files && ev.target.files[0]) });
 			this.card(this.elTraffic, 'traffic', 'Trafik', [
 				this.elTools,
 				this.elSecs,
 				h('div', { 'class': 'kr-sub', 'style': 'margin-top:8px' }, 'VPN = tünel trafiği. Direkt = modem toplamı − VPN (VPN\'siz çıkan her şey). Sayaçlar yeniden başlatmada saklanır.'),
-				h('div', { 'style': 'margin-top:12px' }, [h('button', { 'class': 'btn cbi-button cbi-button-negative', 'click': ev => { ev.preventDefault(); this.askReset(); } }, 'Verileri sıfırla')])
+				h('div', { 'class': 'kr-row', 'style': 'margin-top:12px' }, [
+					btn.call(this, '⬇ Yedek indir', '', () => this.trafficBackup()),
+					btn.call(this, '⬆ Yedekten geri yükle', '', () => { file.value = ''; file.click(); }),
+					btn.call(this, 'Verileri sıfırla', 'cbi-button-negative', () => this.askReset()),
+					file
+				])
 			]);
 			this.trafficBuilt = true;
 		}
